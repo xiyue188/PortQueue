@@ -2,7 +2,7 @@
    阶段4可选合成场景；已有库先16→04→09，14及SH-YS参考设施须就绪，最后按需执行本文件。
    不由启动流程自动装载。sqlcmd使用-b -f 65001，错误立即停止并保持中文编码。
    15次独立到访：外侧A入锚8艘、内侧A入锚4艘、已批准未入锚3艘。
-   固定请求键40000000-0000-4000-8000-000000000001..015；过程生成PQ4/PC4编号。
+   固定请求键40000000-0000-4000-8000-000000000001..015；来源按首次登记审计识别，与展示编号无关。
    船名、尺寸与货物均为合成资料；IMO/MMSI为数字形式的虚构值，不声称号段保留或注册核验。
    整批事务及调度锁；重跑只补缺失预约，不重设已有状态、顺位、时间或审计。
    本文件完成事务生成，随后执行18_refine_anchorage_scenarios.sql整理每船不同的合成时间链与少量安排。
@@ -26,7 +26,7 @@ DECLARE @scenarios TABLE
     length_m decimal(7,2), breadth_m decimal(7,2), max_draft_m decimal(6,2), deadweight_t decimal(12,2),
     cargo_teu int, cargo_weight_t decimal(12,2), draft_m decimal(6,2), operation_hours decimal(6,2),
     arrival_minutes int, window_hours int, priority_level tinyint, anchorage_code varchar(30),
-    request_key uniqueidentifier, appointment_no varchar(40), call_no varchar(40), imo_no varchar(7), mmsi char(9)
+    request_key uniqueidentifier, appointment_id bigint, imo_no varchar(7), mmsi char(9)
 );
 INSERT @scenarios(sequence_no,ship_name,type_code,length_m,breadth_m,max_draft_m,deadweight_t,
     cargo_teu,cargo_weight_t,draft_m,operation_hours,arrival_minutes,window_hours,priority_level,anchorage_code)
@@ -48,8 +48,6 @@ VALUES
     (15,N'远川春晖','GENERAL',150,24,8.8,19000,NULL,12500,7.5,8,1080,20,2,NULL);
 UPDATE @scenarios SET request_key=CONVERT(uniqueidentifier,
     CONCAT('40000000-0000-4000-8000-',RIGHT(CONCAT('000000000000',sequence_no),12)));
-UPDATE @scenarios SET appointment_no='PQ'+REPLACE(CONVERT(varchar(36),request_key),'-',''),
-    call_no='PC'+REPLACE(CONVERT(varchar(36),request_key),'-','');
 -- 仅保持领域格式：IMO带校验位，MMSI九位。本库唯一不等于真实注册资料已核实。
 UPDATE x SET imo_no=t.digits+CONVERT(varchar(1),
     (7*CONVERT(int,SUBSTRING(t.digits,1,1))+6*CONVERT(int,SUBSTRING(t.digits,2,1))
@@ -65,14 +63,20 @@ BEGIN TRY
         @LockOwner='Transaction',@LockTimeout=10000;
     IF @lock_result<0 THROW 53700,'Anchorage scenario import is busy.',1;
 
-    -- 固定业务编号若已经属于其他资料，整批停止，不认领或覆盖既有记录。
-    IF EXISTS(SELECT 1 FROM @scenarios x JOIN dbo.arrival_appointment a ON a.appointment_no=x.appointment_no
+    -- 首次审计同时兼容旧 UUID 编号和新请求元数据；展示编号变化不影响来源。
+    UPDATE x SET appointment_id=a.appointment_id
+    FROM @scenarios x JOIN dbo.audit_log al ON al.table_name='arrival_appointment' AND al.operation_type='INSERT'
+        AND (JSON_VALUE(al.new_data_json,'$.request_key')=CONVERT(varchar(36),x.request_key)
+            OR JSON_VALUE(al.new_data_json,'$.appointment_no')='PQ'+REPLACE(CONVERT(varchar(36),x.request_key),'-',''))
+    JOIN dbo.arrival_appointment a ON al.record_id=CONVERT(varchar(100),a.appointment_id);
+    -- 已有来源若属于其他船舶，整批停止，不认领或覆盖既有记录。
+    IF EXISTS(SELECT 1 FROM @scenarios x JOIN dbo.arrival_appointment a ON a.appointment_id=x.appointment_id
         JOIN dbo.port_call c ON c.port_call_id=a.port_call_id JOIN dbo.ship s ON s.ship_id=c.ship_id
-        WHERE c.call_no<>x.call_no OR s.imo_no<>x.imo_no OR s.mmsi<>x.mmsi)
-        THROW 53701,'Reserved stage 4 appointment number belongs to different source data.',1;
+        WHERE s.imo_no<>x.imo_no OR s.mmsi<>x.mmsi)
+        THROW 53701,'Reserved stage 4 request belongs to different source data.',1;
 
     IF EXISTS(SELECT 1 FROM @scenarios x WHERE NOT EXISTS(
-        SELECT 1 FROM dbo.arrival_appointment a WHERE a.appointment_no=x.appointment_no))
+        SELECT 1 FROM dbo.arrival_appointment a WHERE a.appointment_id=x.appointment_id))
     BEGIN
         IF COL_LENGTH('dbo.anchorage_queue_entry','manual_estimated_berthing_at') IS NULL
             OR NOT EXISTS(SELECT 1 FROM sys.parameters WHERE object_id=OBJECT_ID('dbo.usp_record_anchorage_event') AND name='@home_port_code')
@@ -80,7 +84,7 @@ BEGIN TRY
         DECLARE @port_id bigint=(SELECT port_id FROM dbo.port WHERE port_code='SH-YS' AND status_code='ENABLED');
         IF @port_id IS NULL THROW 53703,'Enabled home port SH-YS is required.',1;
         IF EXISTS(SELECT 1 FROM @scenarios x WHERE NOT EXISTS(
-            SELECT 1 FROM dbo.arrival_appointment a WHERE a.appointment_no=x.appointment_no)
+            SELECT 1 FROM dbo.arrival_appointment a WHERE a.appointment_id=x.appointment_id)
             AND NOT EXISTS(SELECT 1 FROM dbo.dictionary_item d WHERE d.dictionary_type='SHIP_TYPE'
                 AND d.item_code=x.type_code AND d.is_enabled=1))
             THROW 53704,'An enabled scenario ship type is missing.',1;
@@ -89,20 +93,20 @@ BEGIN TRY
         IF EXISTS(SELECT 1 FROM @scenarios x LEFT JOIN dbo.anchorage a
             ON a.port_id=@port_id AND a.anchorage_code=x.anchorage_code
             WHERE x.anchorage_code IS NOT NULL AND NOT EXISTS(
-                SELECT 1 FROM dbo.arrival_appointment ap WHERE ap.appointment_no=x.appointment_no)
+                SELECT 1 FROM dbo.arrival_appointment ap WHERE ap.appointment_id=x.appointment_id)
             AND (a.anchorage_id IS NULL OR a.status_code<>'AVAILABLE'))
             THROW 53705,'A required home-port anchorage is unavailable.',1;
         IF EXISTS(SELECT 1 FROM dbo.anchorage a WHERE a.port_id=@port_id AND a.capacity_vessel_count IS NOT NULL
             AND EXISTS(SELECT 1 FROM @scenarios x WHERE x.anchorage_code=a.anchorage_code AND NOT EXISTS(
-                SELECT 1 FROM dbo.arrival_appointment ap WHERE ap.appointment_no=x.appointment_no))
+                SELECT 1 FROM dbo.arrival_appointment ap WHERE ap.appointment_id=x.appointment_id))
             AND a.capacity_vessel_count<
                 (SELECT COUNT(*) FROM dbo.v_anchorage_queue q WHERE q.anchorage_id=a.anchorage_id
                     AND q.entered_anchorage_at IS NOT NULL AND q.left_anchorage_at IS NULL)
                 +(SELECT COUNT(*) FROM @scenarios x WHERE x.anchorage_code=a.anchorage_code AND NOT EXISTS(
-                    SELECT 1 FROM dbo.arrival_appointment ap WHERE ap.appointment_no=x.appointment_no)))
+                    SELECT 1 FROM dbo.arrival_appointment ap WHERE ap.appointment_id=x.appointment_id)))
             THROW 53706,'Existing occupancy leaves insufficient room; preserve existing records and free capacity through normal operations.',1;
         IF EXISTS(SELECT 1 FROM @scenarios x JOIN dbo.ship s ON s.imo_no=x.imo_no OR s.mmsi=x.mmsi
-            WHERE NOT EXISTS(SELECT 1 FROM dbo.arrival_appointment a WHERE a.appointment_no=x.appointment_no))
+            WHERE NOT EXISTS(SELECT 1 FROM dbo.arrival_appointment a WHERE a.appointment_id=x.appointment_id))
             THROW 53709,'A fictional scenario identifier already exists; do not reuse or overwrite another ship.',1;
 
         DECLARE @new_accounts TABLE(user_id bigint PRIMARY KEY);
@@ -135,7 +139,7 @@ BEGIN TRY
         DECLARE @company_id bigint=(SELECT company_id FROM dbo.shipping_company WHERE company_code='PQ4-JH' AND status_code='ACTIVE');
         IF @company_id IS NULL THROW 53708,'Scenario shipping company is disabled.',1;
 
-        DECLARE @n int=1,@request_key uniqueidentifier,@appointment_no varchar(40),@ship_id bigint,@appointment_id bigint,
+        DECLARE @n int=1,@request_key uniqueidentifier,@ship_id bigint,@appointment_id bigint,
             @anchorage_id bigint,@draft_version bigint,@payload nvarchar(max),@event_time datetime2(0),
             @base_time datetime2(0)=SYSUTCDATETIME(),@arrival datetime2(0),@departure datetime2(0);
         DECLARE @saved TABLE(AppointmentId varchar(20),AppointmentStatusCode varchar(30),EditVersion varchar(20),Replayed bit);
@@ -143,11 +147,11 @@ BEGIN TRY
         DECLARE @entered TABLE(event_id bigint,queue_entry_id bigint);
         WHILE @n<=15
         BEGIN
-            SELECT @request_key=request_key,@appointment_no=appointment_no,
+            SELECT @request_key=request_key,@appointment_id=appointment_id,
                 @arrival=DATEADD(minute,arrival_minutes,@base_time),
                 @departure=DATEADD(hour,window_hours,DATEADD(minute,arrival_minutes,@base_time))
             FROM @scenarios WHERE sequence_no=@n;
-            IF NOT EXISTS(SELECT 1 FROM dbo.arrival_appointment WHERE appointment_no=@appointment_no)
+            IF @appointment_id IS NULL
             BEGIN
                 -- 新批次应原子生成；候选键再次防止并发复用相同船舶标识。
                 INSERT dbo.ship(imo_no,mmsi,ship_name,ship_type_item_id,length_m,breadth_m,max_draft_m,
@@ -167,10 +171,11 @@ BEGIN TRY
                     x.cargo_teu cargoTeu,x.cargo_weight_t cargoWeightT,x.draft_m declaredDraftM,
                     x.operation_hours estimatedOperationHours,x.priority_level priorityLevel,CONVERT(bit,0) dangerousGoodsFlag
                     FROM @scenarios x WHERE x.sequence_no=@n FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER);
+                DELETE @saved;
                 INSERT @saved EXEC dbo.usp_save_appointment @action='CREATE',@operator_id=@dispatcher_id,
                     @payload=@payload,@request_key=@request_key,@submit=0;
-                SELECT @appointment_id=appointment_id FROM dbo.arrival_appointment WHERE appointment_no=@appointment_no;
-                SELECT @draft_version=CONVERT(bigint,EditVersion) FROM @saved WHERE AppointmentId=CONVERT(varchar(20),@appointment_id);
+                SELECT @appointment_id=CONVERT(bigint,AppointmentId),@draft_version=CONVERT(bigint,EditVersion) FROM @saved;
+                UPDATE @scenarios SET appointment_id=@appointment_id WHERE sequence_no=@n;
                 INSERT @saved EXEC dbo.usp_save_appointment @action='SUBMIT',@operator_id=@dispatcher_id,
                     @appointment_id=@appointment_id,@expected_version=@draft_version;
                 INSERT @reviewed EXEC dbo.usp_review_appointment @appointment_id=@appointment_id,@reviewer_id=@reviewer_id,
@@ -201,7 +206,7 @@ BEGIN TRY
     GROUP BY a.anchorage_code,a.anchorage_name,a.capacity_vessel_count ORDER BY a.anchorage_code;
     SELECT x.sequence_no,a.appointment_no,c.call_no,s.ship_name,a.appointment_status_code,a.reviewed_at,
         q.queue_entry_id,q.anchorage_name,q.queue_position,q.entered_anchorage_at,q.left_anchorage_at
-    FROM @scenarios x JOIN dbo.arrival_appointment a ON a.appointment_no=x.appointment_no
+    FROM @scenarios x JOIN dbo.arrival_appointment a ON a.appointment_id=x.appointment_id
     JOIN dbo.port_call c ON c.port_call_id=a.port_call_id JOIN dbo.ship s ON s.ship_id=c.ship_id
     LEFT JOIN dbo.v_anchorage_queue q ON q.appointment_id=a.appointment_id
     ORDER BY x.sequence_no,q.queue_entry_id;

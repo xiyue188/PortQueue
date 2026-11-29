@@ -1,5 +1,6 @@
 /* 阶段3C增量部署：登记/草稿编辑/提交共用受控事务。无需重建基本表。
-   request_key只用于创建幂等；审计序号用于草稿并发检查，不增加重复业务事实。 */
+   request_key只用于创建幂等，保存在首次审计；展示编号由登记日期和真实主键生成。
+   审计序号用于草稿并发检查，不增加重复业务事实。 */
 USE [PortQueue];
 GO
 SET ANSI_NULLS ON;
@@ -34,8 +35,14 @@ BEGIN
             SET @appointment_id=NULL;
             SET @no='PQ'+REPLACE(CONVERT(varchar(36),@request_key),'-','');
             SET @hash=CONVERT(varchar(64),HASHBYTES('SHA2_256',CONCAT(@payload,'|',@submit)),2);
-            SELECT @appointment_id=appointment_id,@status=appointment_status_code,@call_id=port_call_id
-                FROM dbo.arrival_appointment WITH(UPDLOCK,HOLDLOCK) WHERE appointment_no=@no;
+            -- 旧版把请求键写进编号；原始 INSERT 快照仍可定位改号后的原记录。
+            SELECT @appointment_id=a.appointment_id,@status=a.appointment_status_code,@call_id=a.port_call_id
+                FROM dbo.arrival_appointment a WITH(UPDLOCK,HOLDLOCK)
+                WHERE a.appointment_no=@no OR EXISTS(SELECT 1 FROM dbo.audit_log al
+                    WHERE al.table_name='arrival_appointment' AND al.operation_type='INSERT'
+                        AND al.record_id=CONVERT(varchar(100),a.appointment_id)
+                        AND (JSON_VALUE(al.new_data_json,'$.request_key')=CONVERT(varchar(36),@request_key)
+                            OR JSON_VALUE(al.new_data_json,'$.appointment_no')=@no));
             IF @appointment_id IS NOT NULL
             BEGIN
                 IF NOT EXISTS(SELECT 1 FROM dbo.audit_log WHERE table_name='arrival_appointment'
@@ -126,6 +133,16 @@ BEGIN
                 VALUES(@no,@call_id,CONVERT(datetime2(0),SWITCHOFFSET(@arrival,'+00:00')),CONVERT(datetime2(0),SWITCHOFFSET(@departure,'+00:00')),
                     @hours,@draft,NULLIF(LTRIM(RTRIM(@requirement)),N''),@danger,@priority,@status,CASE WHEN @status='PENDING' THEN @now END);
                 SET @appointment_id=SCOPE_IDENTITY();
+                -- 临时 UUID 值只存在于本事务；完整主键保证唯一，不把大 bigint 截成末六位。
+                DECLARE @date char(8)=CONVERT(char(8),DATEADD(hour,8,@now),112),
+                    @call_digits varchar(20)=CONVERT(varchar(20),@call_id),
+                    @appointment_digits varchar(20)=CONVERT(varchar(20),@appointment_id);
+                UPDATE dbo.port_call SET call_no=CONCAT('PC-',@date,'-',
+                    REPLICATE('0',CASE WHEN LEN(@call_digits)<6 THEN 6-LEN(@call_digits) ELSE 0 END),@call_digits)
+                    WHERE port_call_id=@call_id;
+                UPDATE dbo.arrival_appointment SET appointment_no=CONCAT('PQ-',@date,'-',
+                    REPLICATE('0',CASE WHEN LEN(@appointment_digits)<6 THEN 6-LEN(@appointment_digits) ELSE 0 END),@appointment_digits)
+                    WHERE appointment_id=@appointment_id;
             END
             ELSE IF @action='EDIT'
             BEGIN
@@ -143,7 +160,8 @@ BEGIN
                 VALUES('port_call',CONVERT(varchar(100),@call_id),CASE WHEN @action='CREATE' THEN 'INSERT' ELSE 'UPDATE' END,@old_call,
                     (SELECT * FROM dbo.port_call WHERE port_call_id=@call_id FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER),@operator_id);
             DECLARE @after nvarchar(max)=(SELECT * FROM dbo.arrival_appointment WHERE appointment_id=@appointment_id FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER);
-            IF @action='CREATE' SET @after=JSON_MODIFY(@after,'$.request_hash',@hash);
+            IF @action='CREATE'
+                SET @after=JSON_MODIFY(JSON_MODIFY(@after,'$.request_hash',@hash),'$.request_key',CONVERT(varchar(36),@request_key));
             INSERT dbo.audit_log(table_name,record_id,operation_type,old_data_json,new_data_json,operator_id)
                 VALUES('arrival_appointment',CONVERT(varchar(100),@appointment_id),CASE WHEN @action='CREATE' THEN 'INSERT' ELSE 'UPDATE' END,@old_appointment,@after,@operator_id);
         END;

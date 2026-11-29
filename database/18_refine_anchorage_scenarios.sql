@@ -37,6 +37,16 @@ BEGIN TRY
         (SELECT a.* FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER),@actor
     FROM @renamed r JOIN dbo.anchorage a ON a.anchorage_id=r.id;
 
+    -- 用登记请求与原始审计定位固定来源，不能从可读编号截取场景序号。
+    DECLARE @sources TABLE(n int PRIMARY KEY,appointment_id bigint);
+    INSERT @sources
+    SELECT x.n,a.appointment_id FROM (VALUES(1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12),(13),(14),(15)) x(n)
+    CROSS APPLY(VALUES(CONCAT('40000000-0000-4000-8000-',RIGHT(CONCAT('000000000000',x.n),12)))) k(request_key)
+    JOIN dbo.audit_log al ON al.table_name='arrival_appointment' AND al.operation_type='INSERT'
+        AND (JSON_VALUE(al.new_data_json,'$.request_key')=k.request_key
+            OR JSON_VALUE(al.new_data_json,'$.appointment_no')='PQ'+REPLACE(k.request_key,'-',''))
+    JOIN dbo.arrival_appointment a ON al.record_id=CONVERT(varchar(100),a.appointment_id);
+
     DECLARE @n int=1,@appointment bigint,@queue bigint,@event bigint,@original datetime2(0),
         @entered datetime2(0),@reviewed datetime2(0),@submitted datetime2(0),@before nvarchar(max),
         @reason nvarchar(200)=N'修订17号合成样例批量导入造成的同刻时间链；保留原导入审计及记录时间。';
@@ -49,8 +59,7 @@ BEGIN TRY
         JOIN dbo.anchorage_queue_entry q ON q.appointment_id=a.appointment_id
         JOIN dbo.anchorage an ON an.anchorage_id=q.anchorage_id JOIN dbo.port p ON p.port_id=an.port_id
         JOIN dbo.anchorage_event_link l ON l.queue_entry_id=q.queue_entry_id JOIN dbo.port_event e ON e.event_id=l.event_id
-        WHERE a.appointment_no=CONCAT('PQ40000000000040008000',RIGHT(CONCAT('000000000000',@n),12))
-          AND c.call_no=CONCAT('PC40000000000040008000',RIGHT(CONCAT('000000000000',@n),12))
+        WHERE a.appointment_id=(SELECT appointment_id FROM @sources WHERE n=@n)
           AND sc.company_code='PQ4-JH' AND s.mmsi=CONVERT(char(9),990040000+@n)
           AND p.port_code='SH-YS' AND an.anchorage_code=CASE WHEN @n<=8 THEN 'ANCH-OUTER-A' ELSE 'ANCH-INNER-A' END
           AND a.appointment_status_code='APPROVED' AND a.reviewed_by=@reviewer
@@ -63,7 +72,8 @@ BEGIN TRY
           AND (SELECT COUNT(*) FROM dbo.anchorage_queue_entry qe WHERE qe.appointment_id=a.appointment_id)=1
           AND NOT EXISTS(SELECT 1 FROM dbo.audit_log al WHERE al.table_name='arrival_appointment'
               AND al.record_id=CONVERT(varchar(100),a.appointment_id)
-              AND (al.operator_id NOT IN(@dispatcher,@reviewer) OR JSON_VALUE(al.new_data_json,'$.seed_revision')=@batch));
+              AND ((al.operator_id NOT IN(@dispatcher,@reviewer) AND COALESCE(JSON_VALUE(al.new_data_json,'$.number_revision'),'')<>'business-number-v1')
+                  OR JSON_VALUE(al.new_data_json,'$.seed_revision')=@batch));
         IF @appointment IS NOT NULL
         BEGIN
             -- 队列初始顺位与抵达先后一致，每船有独立的申请、审核、抵达间隔。
@@ -87,10 +97,10 @@ BEGIN TRY
     -- 只补尚未办理的两类样例；通过原事务过程生成预计/计划/审计，不直接写状态。
     -- 仅对已通过来源核验的样例执行一次；v2允许期望窗口外的延后安排，保留已有v1审计。
     DECLARE @eligible TABLE(n int,appointment_id bigint,queue_id bigint);
-    INSERT @eligible SELECT CONVERT(int,RIGHT(a.appointment_no,12)),a.appointment_id,q.queue_entry_id
-    FROM dbo.arrival_appointment a JOIN dbo.v_anchorage_queue q ON q.appointment_id=a.appointment_id
-    WHERE a.appointment_no IN('PQ40000000000040008000000000000001','PQ40000000000040008000000000000002',
-        'PQ40000000000040008000000000000003','PQ40000000000040008000000000000006')
+    INSERT @eligible SELECT x.n,a.appointment_id,q.queue_entry_id
+    FROM @sources x JOIN dbo.arrival_appointment a ON a.appointment_id=x.appointment_id
+    JOIN dbo.v_anchorage_queue q ON q.appointment_id=a.appointment_id
+    WHERE x.n IN(1,2,3,6)
         AND q.left_anchorage_at IS NULL AND a.appointment_status_code='APPROVED'
         AND EXISTS(SELECT 1 FROM dbo.audit_log al WHERE al.table_name='arrival_appointment'
             AND al.record_id=CONVERT(varchar(100),a.appointment_id) AND JSON_VALUE(al.new_data_json,'$.seed_revision')=@batch)

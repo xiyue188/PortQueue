@@ -45,6 +45,32 @@ public sealed class AppointmentRegistrationTests(AppointmentDatabaseFixture fixt
         Assert.True(response.StatusCode == HttpStatusCode.Created, await response.Content.ReadAsStringAsync()); return (await response.Content.ReadFromJsonAsync<RegistrationResult>())!;
     }
     [Fact]
+    public async Task BusinessNumbersUseRegistrationDateAndCompleteIdentityInsteadOfRequestKey()
+    {
+        await using var factory = fixture.Factory.WithWebHostBuilder(_ => { });
+        var (login, _) = await Login(factory); using var client = login;
+        var first = await Created(client, await Input());
+        var second = await Created(client, await Input());
+        await using var db = await Connection();
+        foreach (var created in new[] { first, second })
+        {
+            var number = await db.QuerySingleAsync<(long AppointmentId, long CallId, string AppointmentNo, string CallNo, DateTime RegisteredAt)>("""
+                SELECT a.appointment_id,c.port_call_id,a.appointment_no,c.call_no,al.operated_at
+                FROM dbo.arrival_appointment a JOIN dbo.port_call c ON c.port_call_id=a.port_call_id
+                JOIN dbo.audit_log al ON al.table_name='arrival_appointment' AND al.record_id=CONVERT(varchar(100),a.appointment_id)
+                    AND al.operation_type='INSERT'
+                WHERE a.appointment_id=@id
+                """, new { id = created.AppointmentId });
+            var date = number.RegisteredAt.AddHours(8).ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture);
+            Assert.Equal($"PQ-{date}-{number.AppointmentId:D6}", number.AppointmentNo);
+            Assert.Equal($"PC-{date}-{number.CallId:D6}", number.CallNo);
+            // 夹具使用超过 JavaScript 安全整数的主键，验证没有截成末六位。
+            Assert.True(number.AppointmentId > 9007199254740991);
+        }
+        Assert.NotEqual(first.AppointmentId, second.AppointmentId);
+    }
+
+    [Fact]
     public async Task CreateEditSubmitAndReviewPreserveFactsAndAudit()
     {
         await using var factory = fixture.Factory.WithWebHostBuilder(_ => { }); var (login, actor) = await Login(factory, "ADMIN"); using var c = login;
