@@ -25,11 +25,14 @@ public sealed class AppointmentRegistrationController(IAppointmentRegistration r
     [HttpPost("{id}/submit")]
     public Task<IActionResult> Submit([Range(typeof(long), "1", "9223372036854775807")] long id, SubmitAppointmentRequest request, CancellationToken token) =>
         Execute("SUBMIT", null, null, id, long.Parse(request.ExpectedVersion, CultureInfo.InvariantCulture), false, token);
+    [HttpPost("{id}/resubmit")]
+    public Task<IActionResult> Resubmit([Range(typeof(long), "1", "9223372036854775807")] long id, ResubmitAppointmentRequest request, CancellationToken token) =>
+        Execute("RESUBMIT", request.Data.ToData(), request.RequestKey, id, long.Parse(request.ExpectedVersion, CultureInfo.InvariantCulture), false, token);
     private async Task<IActionResult> Execute(string action, AppointmentRegistration? data, Guid? key, long? id, long? version, bool submit, CancellationToken token)
     {
         try { await antiforgery.ValidateRequestAsync(HttpContext); }
         catch (AntiforgeryValidationException) { return Error(400, "会话已变化，请刷新会话后重试。", "INVALID_CSRF_TOKEN"); }
-        if (action == "CREATE" && key == Guid.Empty) return Problem(statusCode: 400, title: "登记请求标识无效。");
+        if (key == Guid.Empty) return Problem(statusCode: 400, title: "申报请求标识无效。");
         try
         {
             var result = await registration.SaveAsync(action, long.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!, CultureInfo.InvariantCulture), data, key, id, version, submit, token);
@@ -45,6 +48,10 @@ public sealed record CreateAppointmentRequest(Guid RequestKey, [Required] Regist
 public sealed record EditAppointmentRequest([Required, RegularExpression(@"^(0|[1-9]\d{0,18})$"), Range(typeof(long), "0", "9223372036854775807")] string ExpectedVersion, [Required] RegistrationInput Data);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SubmitAppointmentRequest([Required, RegularExpression(@"^(0|[1-9]\d{0,18})$"), Range(typeof(long), "0", "9223372036854775807")] string ExpectedVersion);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record ResubmitAppointmentRequest(Guid RequestKey,
+    [Required, RegularExpression(@"^(0|[1-9]\d{0,18})$"), Range(typeof(long), "0", "9223372036854775807")] string ExpectedVersion,
+    [Required] RegistrationInput Data);
 
 /// <summary>显式时区且精确到秒；拒绝静默四舍五入。日期字符串验证后才转换UTC。</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

@@ -84,11 +84,85 @@ public sealed class AppointmentRegistrationTests(AppointmentDatabaseFixture fixt
         Assert.Equal(HttpStatusCode.OK, (await Send(c, $"/api/appointments/{result.AppointmentId}/submit", new SubmitAppointmentRequest(updated.EditVersion))).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await Send(c, $"/api/appointments/{result.AppointmentId}/submit", new SubmitAppointmentRequest(updated.EditVersion))).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await Send(c, $"/api/appointments/{result.AppointmentId}/draft", new EditAppointmentRequest(updated.EditVersion, input), HttpMethod.Put)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await Send(c, $"/api/appointments/{result.AppointmentId}/review", new { decision = "APPROVED", reviewComment = "登记闭环核验" })).StatusCode);
+        var pending = (await c.GetFromJsonAsync<AppointmentDetail>($"/api/appointments/{result.AppointmentId}"))!;
+        Assert.Equal(HttpStatusCode.OK, (await Send(c, $"/api/appointments/{result.AppointmentId}/review", new { decision = "APPROVED", reviewComment = "登记闭环核验", expectedVersion = pending.EditVersion })).StatusCode);
         detail = (await c.GetFromJsonAsync<AppointmentDetail>($"/api/appointments/{result.AppointmentId}"))!;
         Assert.Equal("APPROVED", detail.AppointmentStatusCode); Assert.Equal(215, detail.CargoTeu); Assert.NotNull(detail.SubmittedAt); Assert.NotNull(detail.ReviewedAt);
         await using var db = await Connection(); Assert.Equal(4, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.audit_log WHERE table_name='arrival_appointment' AND record_id=@id AND operator_id=@actor", new { id = result.AppointmentId, actor }));
     }
+    [Fact]
+    public async Task RejectedAppointmentIsCorrectedInPlaceAndStaleReviewCannotApproveIt()
+    {
+        await using var factory = fixture.Factory.WithWebHostBuilder(_ => { });
+        var (login, _) = await Login(factory, "ADMIN");
+        using var client = login;
+        var input = await Input();
+        using var created = await Send(client, "/api/appointments", new CreateAppointmentRequest(Guid.NewGuid(), input, true));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var result = (await created.Content.ReadFromJsonAsync<RegistrationResult>())!;
+        var path = $"/api/appointments/{result.AppointmentId}";
+        var original = (await client.GetFromJsonAsync<AppointmentDetail>(path))!;
+        Assert.Equal(HttpStatusCode.OK, (await Send(client, path + "/review",
+            new { decision = "REJECTED", reviewComment = "请更正货量", expectedVersion = original.EditVersion })).StatusCode);
+        var rejected = (await client.GetFromJsonAsync<AppointmentDetail>(path))!;
+        var request = new { requestKey = Guid.NewGuid(), expectedVersion = rejected.EditVersion, data = input with { CargoTeu = 150 } };
+        var (reviewLogin, _) = await Login(factory, "REVIEWER");
+        using var reviewer = reviewLogin;
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(reviewer, path + "/resubmit", request)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(client, path + "/resubmit", request with { data = input })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(client, path + "/resubmit", request with { data = input with { ShipId = long.MaxValue.ToString(System.Globalization.CultureInfo.InvariantCulture) } })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(client, path + "/resubmit", request with { expectedVersion = original.EditVersion })).StatusCode);
+        await using var db = await Connection();
+        await db.ExecuteAsync("""
+            CREATE TRIGGER dbo.trg_test_resubmission_audit ON dbo.audit_log AFTER INSERT AS
+            IF EXISTS(SELECT 1 FROM inserted WHERE JSON_VALUE(new_data_json,'$.resubmission_key') IS NOT NULL)
+                THROW 52888,'Injected resubmission audit failure',1;
+            """);
+        try
+        {
+            Assert.Equal(HttpStatusCode.InternalServerError, (await Send(client, path + "/resubmit", request)).StatusCode);
+            var unchanged = (await client.GetFromJsonAsync<AppointmentDetail>(path))!;
+            Assert.Equal((rejected.AppointmentStatusCode, rejected.EditVersion, rejected.CargoTeu, rejected.ReviewComment),
+                (unchanged.AppointmentStatusCode, unchanged.EditVersion, unchanged.CargoTeu, unchanged.ReviewComment));
+            Assert.Empty((await client.GetFromJsonAsync<AppointmentResubmission[]>(path + "/resubmissions"))!);
+        }
+        finally { await db.ExecuteAsync("DROP TRIGGER dbo.trg_test_resubmission_audit;"); }
+        using var resubmitted = await Send(client, path + "/resubmit", request);
+        Assert.Equal(HttpStatusCode.OK, resubmitted.StatusCode);
+        var current = (await client.GetFromJsonAsync<AppointmentDetail>(path))!;
+        Assert.Equal((original.AppointmentNo, original.CallNo, original.ShipId), (current.AppointmentNo, current.CallNo, current.ShipId));
+        Assert.Equal("PENDING", current.AppointmentStatusCode);
+        Assert.Equal(150, current.CargoTeu);
+        Assert.Null(current.ReviewComment);
+        Assert.Null(current.ReviewedAt);
+        Assert.Null(current.ReviewerName);
+        using var anonymous = factory.CreateClient(new WebApplicationFactoryClientOptions
+            { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(path + "/resubmissions")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await reviewer.GetAsync(path + "/resubmissions")).StatusCode);
+        foreach (var role in new[] { "DISPATCHER", "RECORDER" })
+        {
+            var (roleLogin, _) = await Login(factory, role);
+            using var roleClient = roleLogin;
+            Assert.Equal(HttpStatusCode.OK, (await roleClient.GetAsync(path + "/resubmissions")).StatusCode);
+        }
+        var history = Assert.Single((await client.GetFromJsonAsync<AppointmentResubmission[]>(path + "/resubmissions"))!);
+        Assert.Equal(request.requestKey.ToString(), history.ResubmissionKey);
+        Assert.Equal("请更正货量", history.ReviewComment);
+        Assert.Equal(rejected.ReviewerName, history.ReviewerName);
+        Assert.Equal(rejected.ReviewedAt, history.ReviewedAt);
+        Assert.Equal(original.SubmittedAt, history.SubmittedAt);
+        Assert.Equal(original.CargoTeu, history.CargoTeu);
+        Assert.Equal(original.SpecialRequirement, history.SpecialRequirement);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(client, path + "/review", new { decision = "APPROVED" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(client, path + "/review",
+            new { decision = "APPROVED", expectedVersion = original.EditVersion })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Send(client, path + "/review",
+            new { decision = "APPROVED", expectedVersion = current.EditVersion })).StatusCode);
+        using var retry = await Send(client, path + "/resubmit", request);
+        Assert.True((await retry.Content.ReadFromJsonAsync<RegistrationResult>())!.Replayed);
+    }
+
     [Fact]
     public async Task CreationKeySurvivesEditsAndConcurrentRetries()
     {

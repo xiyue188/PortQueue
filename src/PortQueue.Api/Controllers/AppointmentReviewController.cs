@@ -25,7 +25,8 @@ public sealed class AppointmentReviewController(IAppointmentReviews reviews, IAn
         var reviewerId = long.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!, CultureInfo.InvariantCulture);
         try
         {
-            await reviews.ReviewAsync(appointmentId, reviewerId, request.Decision, comment, cancellationToken);
+            var version = long.Parse(request.ExpectedVersion, CultureInfo.InvariantCulture);
+            await reviews.ReviewAsync(appointmentId, reviewerId, request.Decision, comment, cancellationToken, version);
             // 已提交确认与详情读取分开；随后读取失败不能把成功审核误报为保存失败。
             return Ok(new { appointmentId = appointmentId.ToString(CultureInfo.InvariantCulture), appointmentStatusCode = request.Decision });
         }
@@ -42,4 +43,5 @@ public sealed class AppointmentReviewController(IAppointmentReviews reviews, IAn
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ReviewRequest(
     [Required, RegularExpression("^(APPROVED|REJECTED)$")] string Decision,
-    [StringLength(1000)] string? ReviewComment);
+    [StringLength(1000)] string? ReviewComment,
+    [Required, RegularExpression(@"^(0|[1-9]\d{0,18})$"), Range(typeof(long), "0", "9223372036854775807")] string ExpectedVersion);

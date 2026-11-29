@@ -9,10 +9,10 @@ const emit = defineEmits<{ saved: [id: string, decision: 'APPROVED' | 'REJECTED'
 const dialog = ref<HTMLDialogElement>(), commentInput = ref<HTMLTextAreaElement>()
 const decision = ref<'APPROVED' | 'REJECTED'>('APPROVED'), comment = ref(''), error = ref(''), busy = ref(false), uncertain = ref(false)
 const allowed = computed(() => props.item.appointmentStatusCode === 'PENDING' && props.accountSession.session.value?.permissions.canReviewAppointment)
-let targetId = '', targetName = ''
+let targetId = '', targetName = '', targetVersion = ''
 async function open(value: 'APPROVED' | 'REJECTED') {
   decision.value = value; error.value = ''; uncertain.value = false
-  targetId = props.item.appointmentId; targetName = props.item.shipName
+  targetId = props.item.appointmentId; targetName = props.item.shipName; targetVersion = props.item.editVersion
   dialog.value?.showModal(); await nextTick(); commentInput.value?.focus()
 }
 function close() { if (!busy.value) dialog.value?.close() }
@@ -27,7 +27,7 @@ async function submit() {
   try {
     const response = await fetch(`/api/appointments/${targetId}/review`, { method: 'POST', credentials: 'same-origin', signal: request.signal,
       headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': props.accountSession.session.value?.csrfToken ?? '' },
-      body: JSON.stringify({ decision: decision.value, reviewComment: comment.value.trim() || null }) })
+      body: JSON.stringify({ decision: decision.value, reviewComment: comment.value.trim() || null, expectedVersion: targetVersion }) })
     const result = await response.json() as { title?: string; code?: string; appointmentId?: string; appointmentStatusCode?: string }
     if (!response.ok) {
       error.value = response.status === 400 ? result.title ?? '提交内容无效，请检查审核意见。' : response.status === 401 ? '登录已失效，请重新登录后操作。' : response.status === 403 ? '当前账号没有审核权限。' : response.status === 409 ? result.title ?? '该预约已经处理，请查看最新状态。' : response.status === 404 ? '该预约不存在。' : '审核暂时无法完成，请稍后查看最新状态。'

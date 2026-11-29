@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PortQueue.Api.Appointments;
 using PortQueue.Application.Appointments;
@@ -10,6 +11,13 @@ namespace PortQueue.Api.Controllers;
 [Route("api/appointments")]
 public sealed class AppointmentsController(IAppointmentQueries queries) : ControllerBase
 {
+    [HttpGet("{appointmentId}/resubmissions")]
+    [Authorize]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public Task<IReadOnlyList<AppointmentResubmission>> GetResubmissions(
+        [FromRoute, Range(typeof(long), "1", "9223372036854775807")] long appointmentId,
+        CancellationToken cancellationToken) => queries.GetResubmissionsAsync(appointmentId, cancellationToken);
+
     [HttpGet("{appointmentId}")]
     [ProducesResponseType<AppointmentDetail>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]

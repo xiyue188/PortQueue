@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Dapper;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -47,7 +49,10 @@ public sealed class AppointmentReviewTests(AppointmentDatabaseFixture fixture) :
     }
     private static async Task<HttpResponseMessage> Review(HttpClient client, long id, object body, bool csrf = true)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/appointments/{id}/review") { Content = JsonContent.Create(body) };
+        // 每个夹具直接创建的预约没有审计，初始版本为 0；重复审核仍使用原确认版本。
+        var payload = JsonSerializer.SerializeToNode(body)!.AsObject();
+        payload["expectedVersion"] = "0";
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/appointments/{id}/review") { Content = JsonContent.Create(payload) };
         if (csrf) request.Headers.Add("X-CSRF-TOKEN", (await client.GetFromJsonAsync<SessionResponse>("/api/session"))!.CsrfToken);
         return await client.SendAsync(request);
     }

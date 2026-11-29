@@ -49,3 +49,27 @@ export interface AppointmentDetail extends AppointmentItem {
   estimatedOperationHours: number; declaredDraftM: number; priorityLevel: number; dangerousGoodsFlag: boolean
   specialRequirement: string | null; submittedAt: string | null
 }
+
+export interface AppointmentResubmission {
+  auditId: string
+  resubmissionKey: string
+  resubmittedAt: string
+  resubmittedBy: string
+  reviewerName: string | null
+  reviewedAt: string | null
+  reviewComment: string | null
+  submittedAt: string | null
+  requestedArrivalAt: string
+  requestedDepartureAt: string
+  plannedArrivalAt: string
+  plannedDepartureAt: string | null
+  previousPortName: string | null
+  nextPortName: string | null
+  cargoTeu: number | null
+  cargoWeightT: number | null
+  estimatedOperationHours: number
+  declaredDraftM: number
+  priorityLevel: number
+  dangerousGoodsFlag: boolean
+  specialRequirement: string | null
+}

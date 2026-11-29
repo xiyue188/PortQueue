@@ -5,4 +5,5 @@ public interface IAppointmentQueries
 {
     Task<AppointmentPage> GetPageAsync(AppointmentQuery query, CancellationToken cancellationToken);
     Task<AppointmentDetail?> GetByIdAsync(long appointmentId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<AppointmentResubmission>> GetResubmissionsAsync(long appointmentId, CancellationToken cancellationToken);
 }

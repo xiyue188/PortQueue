@@ -211,7 +211,7 @@ def business_cases():
          "UPDATE dbo.dictionary_item SET is_enabled=0 WHERE dictionary_item_id=@type;")
     case('disabled_dictionary_reenable_relation',"UPDATE dbo.berth_ship_type SET relation_status='ENABLED' WHERE berth_id=@b;",
          "UPDATE dbo.dictionary_item SET is_enabled=0 WHERE dictionary_item_id=@type; UPDATE dbo.berth_ship_type SET relation_status='DISABLED' WHERE berth_id=@b;",51002)
-    case('app_role_can_read_and_execute',"EXECUTE AS USER='portqueue_probe'; SELECT TOP(1) * FROM dbo.v_port_event; EXEC dbo.usp_review_appointment @ap1,@reviewer,'APPROVED'; REVERT;")
+    case('app_role_can_read_and_execute',"EXECUTE AS USER='portqueue_probe'; SELECT TOP(1) * FROM dbo.v_port_event; EXEC dbo.usp_review_appointment @ap1,@reviewer,'APPROVED', @expected_version=0; REVERT;")
     case('app_role_cannot_write',"EXECUTE AS USER='portqueue_probe'; UPDATE dbo.arrival_appointment SET appointment_status_code='APPROVED' WHERE appointment_id=@ap1; REVERT;",error=229)
     case('app_role_can_read_auth_hash',"EXECUTE AS USER='portqueue_probe'; IF NOT EXISTS(SELECT 1 FROM dbo.user_account WHERE DATALENGTH(password_hash)>0) THROW 53999,'Auth hash unavailable',1; REVERT;")
     case('app_role_cannot_insert_orphan',"EXECUTE AS USER='portqueue_probe'; INSERT dbo.port_event(event_type_code,event_time,event_source_code,recorded_by) VALUES('PORT_ENTER','2026-01-01','MANUAL',@u); REVERT;",error=229)
@@ -305,7 +305,7 @@ def structural_and_demo_cases():
     run("""
         IF (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>21 THROW 53999,'Table count.',1;
         IF (SELECT COUNT(*) FROM sys.views WHERE is_ms_shipped=0)<>3 THROW 53999,'View count.',1;
-        IF (SELECT COUNT(*) FROM sys.procedures WHERE is_ms_shipped=0)<>11 THROW 53999,'Procedure count.',1;
+        IF (SELECT COUNT(*) FROM sys.procedures WHERE is_ms_shipped=0)<>12 THROW 53999,'Procedure count.',1;
         IF (SELECT COUNT(*) FROM sys.triggers WHERE is_ms_shipped=0)<>8 THROW 53999,'Trigger count.',1;
         IF EXISTS(SELECT 1 FROM sys.foreign_keys WHERE is_disabled=1 OR is_not_trusted=1)
             OR EXISTS(SELECT 1 FROM sys.check_constraints WHERE is_disabled=1 OR is_not_trusted=1) THROW 53999,'Untrusted constraint.',1;

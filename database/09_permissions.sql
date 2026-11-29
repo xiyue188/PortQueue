@@ -48,6 +48,7 @@ GRANT SELECT ON dbo.shipping_company(company_id,company_name) TO portqueue_app;
 GRANT SELECT ON dbo.port(port_id,port_name) TO portqueue_app;
 -- 阶段3C：仍禁止直接写表，登记只授予过程；审计只暴露版本计算所需三列。
 GRANT EXECUTE ON dbo.usp_save_appointment TO portqueue_app;
+GRANT EXECUTE ON dbo.usp_get_appointment_resubmissions TO portqueue_app;
 GRANT SELECT ON dbo.audit_log(audit_id,table_name,record_id) TO portqueue_app;
 GRANT SELECT ON dbo.ship(status_code) TO portqueue_app;
 GRANT SELECT ON dbo.dictionary_item(dictionary_type,is_enabled) TO portqueue_app;

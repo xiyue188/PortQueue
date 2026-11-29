@@ -1,4 +1,5 @@
 using Dapper;
+using System.Data;
 using PortQueue.Application.Appointments;
 using PortQueue.Infrastructure.Database;
 
@@ -9,6 +10,14 @@ public sealed class SqlAppointmentQueries(ISqlConnectionFactory connectionFactor
 {
     private static readonly string QuerySql = LoadSql("PortQueue.Queries.Appointments.sql");
     private static readonly string DetailSql = LoadSql("PortQueue.Queries.AppointmentDetail.sql");
+
+    public async Task<IReadOnlyList<AppointmentResubmission>> GetResubmissionsAsync(long appointmentId, CancellationToken cancellationToken)
+    {
+        await using var connection = connectionFactory.Create();
+        return (await connection.QueryAsync<AppointmentResubmission>(new CommandDefinition(
+            "dbo.usp_get_appointment_resubmissions", new { appointment_id = appointmentId }, commandType: CommandType.StoredProcedure,
+            commandTimeout: 8, cancellationToken: cancellationToken))).AsList();
+    }
 
     // 主键精确定位详情，独立于清单的关键词、状态和页码。
     public async Task<AppointmentDetail?> GetByIdAsync(long appointmentId, CancellationToken cancellationToken)

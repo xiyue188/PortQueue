@@ -14,7 +14,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_review_appointment
     @appointment_id bigint,
     @reviewer_id bigint,
     @decision varchar(20),
-    @review_comment nvarchar(1000)=NULL
+    @review_comment nvarchar(1000)=NULL,
+    @expected_version bigint=NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -38,11 +39,17 @@ BEGIN
         SET @review_comment=NULLIF(LTRIM(RTRIM(@review_comment)),N'');
         IF @decision='REJECTED' AND NULLIF(LTRIM(RTRIM(REPLACE(REPLACE(REPLACE(@review_comment,CHAR(9),N''),CHAR(10),N''),CHAR(13),N''))),N'') IS NULL
             THROW 52004, 'Rejection requires a reason.', 1;
-        DECLARE @status varchar(30);
-        SELECT @status=appointment_status_code FROM dbo.arrival_appointment WITH(UPDLOCK,HOLDLOCK)
+        DECLARE @status varchar(30),@call_id bigint;
+        SELECT @status=appointment_status_code,@call_id=port_call_id FROM dbo.arrival_appointment WITH(UPDLOCK,HOLDLOCK)
         WHERE appointment_id=@appointment_id;
         IF @status IS NULL THROW 52002, 'Appointment does not exist.', 1;
         IF @status<>'PENDING' THROW 52003, 'Only a pending appointment can be reviewed.', 1;
+        DECLARE @version bigint=(SELECT COALESCE(MAX(audit_id),0) FROM dbo.audit_log WHERE
+            (table_name='arrival_appointment' AND record_id=CONVERT(varchar(100),@appointment_id)) OR
+            (table_name='port_call' AND record_id=CONVERT(varchar(100),@call_id)));
+        IF (@expected_version IS NOT NULL AND @expected_version<>@version)
+            OR (@expected_version IS NULL AND ISNULL(IS_MEMBER('db_owner'),0)<>1)
+            THROW 52005,'Submission changed. Reload before reviewing.',1;
         SET @before=(SELECT * FROM dbo.arrival_appointment WHERE appointment_id=@appointment_id FOR JSON PATH, INCLUDE_NULL_VALUES, WITHOUT_ARRAY_WRAPPER);
         UPDATE dbo.arrival_appointment SET appointment_status_code=@decision, reviewed_by=@reviewer_id,
             reviewed_at=@now, review_comment=@review_comment, submitted_at=COALESCE(submitted_at,@now)
