@@ -238,20 +238,25 @@
 @media(max-width:700px){.bp-operation{padding:20px}.bp-operation-fields{grid-template-columns:1fr}.bp-window{justify-self:start}.bp-operation input,.bp-operation select,.bp-operation textarea{font-size:16px}.bp-inline-feedback{order:4;max-width:100%}.bp-feedback{right:16px;bottom:16px}}
 @media(prefers-reduced-motion:reduce){.bp-plan-bar,.bp-drop-preview{transition:none}}
 
-/* 文字与时间色带解耦：短条不人为放大，完整标签占独立轨道；拖动仍作用于同一版本。 */
-.bp-axis{--bp-track-height:78px}
-.bp-plan-bar.compact{height:67px;overflow:visible;padding:0;background:none!important;border:0!important;box-shadow:none;color:#174b70!important}
-.bp-plan-bar.compact::after{content:'';position:absolute;bottom:0;left:0;right:0;height:12px;border:1px solid #72b0da;border-radius:4px;background:#85c6ee;pointer-events:none}
-.bp-plan-bar.compact[data-status=COMPLETED]::after{background:#c7dde9;border-color:#91b4cb}
-.bp-plan-bar.compact[data-status=EXECUTING]:not(.candidate)::after{background:#204f72;border-color:#204f72}
-.bp-plan-bar.compact.candidate::after{background:#e3f3ff;border:1px dashed #1974b5}
-.bp-plan-bar.compact .bp-plan-caption{position:absolute;top:0;gap:5px;max-width:none;overflow:visible;padding:3px 0;pointer-events:auto;line-height:19px}
-.bp-plan-bar.compact .bp-plan-caption strong{font-size:15px}
-.bp-plan-bar.compact .bp-plan-caption>span{font-size:12px;color:#305e7d}
-.bp-plan-bar.compact[aria-pressed=true]{outline:none}
-.bp-plan-bar.compact[aria-pressed=true]::after{outline:2px solid #0872dc;outline-offset:2px}
-.bp-plan-bar.compact[aria-pressed=true] .bp-plan-caption{color:#075ca6}
-.bp-plan-bar.compact:focus-visible .bp-plan-caption{outline:2px solid #0872dc;outline-offset:2px;border-radius:4px}
 .bp-time-alert{flex:none;color:#876139}
 .bp-timing-note{display:flex;align-items:flex-start;gap:8px;font-size:13px;line-height:1.65;color:#715531;background:#f6eddf;padding:10px 12px;border-radius:7px}
 .bp-timing-note svg{flex:none;margin-top:3px}
+
+/* 当前资源在一屏内等分。超量重叠走显式轨道分页，保留全部数据及横向时间浏览。 */
+.bp-axis-scroll{overflow-x:auto;overflow-y:hidden}
+.bp-axis{height:100%;min-height:0}
+.bp-resource-row{flex:1 1 0;min-height:0!important}
+.bp-resource-label{padding:6px 14px;gap:3px;min-height:0}
+.bp-lane{background:repeating-linear-gradient(90deg,transparent 0,transparent calc(var(--bp-hour-width) - 1px),#90b3ca26 calc(var(--bp-hour-width) - 1px),#90b3ca26 var(--bp-hour-width))}
+.bp-plan-bar{height:48px;padding:5px 9px;gap:3px;border-radius:9px}
+.bp-plan-caption{gap:2px;font-size:12px;width:100%}
+.bp-plan-caption strong{font-size:15px;line-height:20px;gap:5px}
+.bp-plan-caption strong svg{flex:none}
+.bp-occupancy{height:18px}
+.bp-occupancy button{font-size:11px;padding:0 6px;line-height:17px}
+.bp-scale{display:flex;gap:6px;align-items:center;margin-left:auto;font-size:12px}
+.bp-scale select{border:1px solid #adcadd;border-radius:5px;background:#eef8ff;color:#285978;padding:3px;font:inherit}
+.bp-track-pages{display:flex;align-items:center;gap:8px;font-size:12px}
+.bp-track-pages button{border:1px solid #b2cfe2;border-radius:5px;background:#eff8fd;padding:0 7px;font-size:19px;line-height:23px}
+.bp-track-pages span{font-size:12px}
+@media(max-height:820px) and (min-width:1051px){.bp-detail-scene{display:none}.bp-detail-body{gap:10px}.bp-facts{gap:10px}.bp-arrangement strong{font-size:21px}.bp-identity h2{font-size:21px}.bp-reference{font-size:12px}}

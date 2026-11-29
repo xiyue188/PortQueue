@@ -28,7 +28,7 @@ test('同日真实四种计划状态、中文泊位与长条船名可读',async(
   expect(schedule.revisions.filter(r=>r.appointmentId===executing.appointmentId)).toHaveLength(1)
   const bar=page.locator(`.bp-plan-bar[data-revision-id="${executing.revisionId}"]`)
   await bar.scrollIntoViewIfNeeded()
-  await page.locator('.bp-axis-scroll').evaluate((element,start)=>{element.scrollLeft=start},(Date.parse(executing.plannedBerthingAt)-Date.parse(schedule.from))/3600_000*48+30)
+  await page.locator('.bp-axis-scroll').evaluate((element,start)=>{element.scrollLeft=start},(Date.parse(executing.plannedBerthingAt)-Date.parse(schedule.from))/3600_000*Number(await page.getByLabel('时间轴比例',{exact:true}).inputValue())+30)
   const label=bar.locator('.bp-plan-caption strong')
   await expect(label).toBeVisible()
   await expect.poll(async()=>{const name=await label.boundingBox();const resource=await page.locator('.bp-resource-label').first().boundingBox();return name!.x>=resource!.x+resource!.width}).toBeTruthy()

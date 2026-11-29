@@ -3,7 +3,7 @@ import { computed, onScopeDispose, ref, type Ref } from 'vue'
 import type { BerthRevision, BerthSchedule, BerthVisitDetail } from '../types/berth'
 import { resourceIssue, type BerthProposal } from '../utils/berthPlanning'
 import { fetchBerthVisit } from '../api/berths'
-export function useBerthDrag(scroll:Ref<HTMLElement|undefined>,schedule:()=>BerthSchedule,enabled:()=>boolean,onDrop:(revision:BerthRevision,proposal:BerthProposal)=>void) {
+export function useBerthDrag(scroll:Ref<HTMLElement|undefined>,schedule:()=>BerthSchedule,enabled:()=>boolean,onDrop:(revision:BerthRevision,proposal:BerthProposal)=>void,hourWidth:()=>number=()=>48) {
   const preview = ref<(BerthProposal & {revision:BerthRevision;valid:boolean;issue:string})|null>(null)
   let gesture:{revision:BerthRevision;pointer:number;x:number;y:number;scrollLeft:number;target:HTMLElement;active:boolean;lastX:number;lastY:number;visit?:BerthVisitDetail;request:AbortController}|undefined
   const interacting = ref(false)
@@ -18,7 +18,7 @@ export function useBerthDrag(scroll:Ref<HTMLElement|undefined>,schedule:()=>Bert
     const berthId=lane?.dataset.berthId??''
     const resource=schedule().resources.find(r=>r.berthId===berthId)
     const delta=x-g.x+host.scrollLeft-g.scrollLeft
-    const time=Math.round((Date.parse(g.revision.plannedBerthingAt)+delta/48*3600_000)/900_000)*900_000
+    const time=Math.round((Date.parse(g.revision.plannedBerthingAt)+delta/hourWidth()*3600_000)/900_000)*900_000
     const duration=Date.parse(g.revision.plannedUnberthingAt)-Date.parse(g.revision.plannedBerthingAt)
     const issue=resource&&g.visit?resourceIssue(resource,g.visit):''
     preview.value={revision:g.revision,berthId,plannedBerthingAt:new Date(time).toISOString(),plannedUnberthingAt:new Date(time+duration).toISOString(),issue:issue||(!g.visit?'正在核对船舶条件':''),valid:!issue&&!!resource&&resource.statusCode==='AVAILABLE'&&resource.terminalStatusCode==='AVAILABLE'&&resource.portStatusCode==='ENABLED'&&x>=bounds.left+142&&x<=bounds.right&&y>=bounds.top+45&&y<=bounds.bottom}
@@ -27,8 +27,8 @@ export function useBerthDrag(scroll:Ref<HTMLElement|undefined>,schedule:()=>Bert
     const g=gesture,host=scroll.value;if(!g?.active||!host)return
     const b=host.getBoundingClientRect()
     const dx=g.lastX>b.right-45?12:g.lastX<b.left+185?-12:0
-    const dy=g.lastY>b.bottom-35?8:g.lastY<b.top+80?-8:0
-    if(dx||dy){host.scrollLeft+=dx;host.scrollTop+=dy;update(g.lastX,g.lastY)}
+    // 所有泊位在当前页，拖动只需横向边缘浏览。
+    if(dx){host.scrollLeft+=dx;update(g.lastX,g.lastY)}
     frame=requestAnimationFrame(tick)
   }
   function clear(){cancelAnimationFrame(frame);gesture?.request.abort();if(gesture?.target.hasPointerCapture(gesture.pointer))gesture.target.releasePointerCapture(gesture.pointer);gesture=undefined;preview.value=null;interacting.value=false}
