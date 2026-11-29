@@ -21,7 +21,7 @@ const emit = defineEmits<{ select: [item: AppointmentItem] }>()
         <tr v-for="row in rows" :key="row.appointmentId" :class="{ selected: row.appointmentId === selectedId }" @click="emit('select', row)">
           <td><button class="vessel-row" :aria-pressed="row.appointmentId === selectedId" :aria-label="`查看 ${row.appointmentNo} 预约详情`" @click.stop="emit('select', row)">
             <img :src="vesselImage" alt="" width="54" height="34" />
-            <span><strong>{{ row.shipName }}</strong><small>{{ row.appointmentNo }}</small></span>
+            <span><strong>{{ row.shipName }}</strong><small :title="row.appointmentNo">{{ row.appointmentNo }}</small></span>
           </button></td>
           <td class="tabular">{{ formatDate(row.requestedArrivalAt) }}</td>
           <td><span class="status-text" :class="statusClass(row.appointmentStatusCode)"><i></i>{{ statusLabel(row.appointmentStatusCode) }}</span></td>

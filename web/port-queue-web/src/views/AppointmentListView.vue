@@ -108,6 +108,7 @@ function refresh() { if (activeView.value === 'queue') { void anchorageView.valu
 async function openAnchorage(id: string) { switchView('queue'); await nextTick(); await anchorageView.value?.locateAppointment(id) }
 async function openBerth(id: string) { switchView('plans'); await nextTick(); await berthView.value?.locateAppointment(id) }
 function anchorageChanged() { berthView.value?.invalidate(); void refreshOverview() }
+function berthChanged() { anchorageView.value?.invalidate(); detail.clear(); void refreshOverview() }
 function reset() { detail.clear(); keyword.value = ''; void search('', '') }
 function clearKeyword() { detail.clear(); keyword.value = ''; void search('', (list.pendingQuery.value ?? query.value).status) }
 function filterStatus(status: AppointmentStatus | '') { detail.clear(); void search((list.pendingQuery.value ?? query.value).keyword, status) }
@@ -201,7 +202,7 @@ onScopeDispose(() => window.removeEventListener('popstate', historyChange))
       </div>
 
       <AnchorageView ref="anchorageView" :active="activeView === 'queue'" :account-session="accountSession" @appointment="openEvent" @berth="openBerth" @changed="anchorageChanged" />
-      <BerthView ref="berthView" :active="activeView === 'plans'" :account-session="accountSession" @appointment="openEvent" @anchorage="openAnchorage" @changed="refreshOverview()" />
+      <BerthView ref="berthView" :active="activeView === 'plans'" :account-session="accountSession" @appointment="openEvent" @anchorage="openAnchorage" @changed="berthChanged" />
     </main>
   </div>
   <dialog ref="unavailableDialog" class="unavailable-dialog" aria-labelledby="unavailable-title" @cancel.prevent="closeUnavailable">

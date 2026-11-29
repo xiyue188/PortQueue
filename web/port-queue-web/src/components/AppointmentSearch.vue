@@ -131,7 +131,7 @@ onScopeDispose(() => { close(); document.removeEventListener('pointerdown', outs
         <div v-for="(item, index) in candidates" :id="`appointment-option-${index}`" :key="item.appointmentId"
           role="option" :aria-selected="active === index" class="search-option"
           @pointerdown.prevent @click="choose(item)" @pointermove="active = index">
-          <div><strong>{{ item.shipName }}</strong><span>{{ item.appointmentNo }}</span><time>{{ formatDate(item.requestedArrivalAt) }}</time></div>
+          <div><strong>{{ item.shipName }}</strong><span :title="item.appointmentNo">{{ item.appointmentNo }}</span><time>{{ formatDate(item.requestedArrivalAt) }}</time></div>
           <span class="status-text" :class="statusClass(item.appointmentStatusCode)">{{ statusLabel(item.appointmentStatusCode) }}</span>
         </div>
       </div>

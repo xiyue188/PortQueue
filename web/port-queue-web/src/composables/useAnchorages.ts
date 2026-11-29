@@ -50,7 +50,8 @@ export function useAnchorages() {
     areaId.value = ''; selectedId.value = ''; loading.value = false; detailLoading.value = false; lastRead = 0
   }
   function suspend() { request?.abort(); selection?.abort(); loading.value = false; detailLoading.value = false }
+  function invalidate() { suspend(); request=selection=undefined; lastRead=0 }
   onScopeDispose(clear)
-  return { facilities, queue, detail, areaId, selectedId, loading, detailLoading, error, detailError, select, load, clear, suspend,
+  return { facilities, queue, detail, areaId, selectedId, loading, detailLoading, error, detailError, select, load, clear, suspend, invalidate,
     stale: () => !queue.value || (!!selectedId.value && !detail.value) || Date.now() - lastRead > 30_000 }
 }

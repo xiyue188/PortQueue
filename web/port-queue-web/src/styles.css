@@ -475,3 +475,8 @@ button, .appointment-table tbody tr { transition: background-color 140ms ease-ou
 .state-distribution .status-text i { background: var(--state-color); width: 8px; height: 8px; border-radius: 2px; }
 .state-distribution button { border-bottom-color: rgba(80,125,155,.13); }
 .state-distribution button > svg { color: #66879d; }
+/* 业务编号来自数据库；清单限定宽度，详情允许完整换行，旧编号也不能侵入相邻列。 */
+.vessel-row{max-width:100%;min-width:0}.vessel-row>span{min-width:0;max-width:100%}.vessel-row img{flex:none}
+.vessel-row small{max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.progress-identity p,.call-details summary span,.review-target span{overflow-wrap:anywhere}
+.search-option>div{min-width:0}.search-option>div>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}

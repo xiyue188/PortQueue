@@ -28,6 +28,7 @@ export function useBerths() {
     const key = visitsKey()
     try {
       const result = await fetchBerthVisits(scope.value, keyword.value, page.value, request.signal)
+      if(listRequest===request && page.value>Math.max(1,Math.ceil(result.totalCount/8))){page.value=Math.max(1,Math.ceil(result.totalCount/8));await loadVisits();return}
       if (listRequest === request) { visits.value = result; listRead = Date.now(); listKey = key }
     } catch (failure) { if (!request.signal.aborted) { visits.value = null; visitsError.value = failure instanceof Error ? failure.message : '到访读取失败。' } }
     finally { if (listRequest === request) visitsLoading.value = false }

@@ -63,6 +63,7 @@ async function openTimeline(key?: string) {
 }
 function closeTimeline() { timeline.value?.close(); timelineTrigger?.focus({preventScroll:true}) }
 async function refresh() { if (identity.value) await model.load(); await nextTick(); locateSelected() }
+function invalidate() {model.invalidate();if(props.active && identity.value)void model.load()}
 function reconcileSaved() { emit('changed'); void refresh() }
 async function afterSaved(id: string, message: string) {
   const savedIdentity = identity.value, savedArea = areaId.value
@@ -80,7 +81,7 @@ watch(() => props.active, active => {
   if (identity.value && model.stale()) void model.load()
 }, { immediate:true })
 onScopeDispose(() => timeline.value?.close())
-defineExpose({ refresh, locateAppointment })
+defineExpose({ refresh, locateAppointment, invalidate })
 </script>
 
 <template>
