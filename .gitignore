@@ -50,3 +50,6 @@ Desktop.ini
 /docs/midterm/
 /docs/reviews/2026-11-10-midterm-material-review.md
 /docs/reviews/2026-11-11-midterm-raw-screenshot-review.md
+
+# pnpm local package cache (generated, never source)
+.pnpm-store/
