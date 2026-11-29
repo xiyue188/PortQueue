@@ -6,6 +6,7 @@ import { fetchBerthVisit } from '../api/berths'
 export function useBerthDrag(scroll:Ref<HTMLElement|undefined>,schedule:()=>BerthSchedule,enabled:()=>boolean,onDrop:(revision:BerthRevision,proposal:BerthProposal)=>void) {
   const preview = ref<(BerthProposal & {revision:BerthRevision;valid:boolean;issue:string})|null>(null)
   let gesture:{revision:BerthRevision;pointer:number;x:number;y:number;scrollLeft:number;target:HTMLElement;active:boolean;lastX:number;lastY:number;visit?:BerthVisitDetail;request:AbortController}|undefined
+  const interacting = ref(false)
   let frame=0, suppressClick=false
   const dragging = computed(()=>!!preview.value)
   function movable(revision:BerthRevision){return enabled()&&['DRAFT','CONFIRMED'].includes(revision.planStatusCode)}
@@ -30,13 +31,13 @@ export function useBerthDrag(scroll:Ref<HTMLElement|undefined>,schedule:()=>Bert
     if(dx||dy){host.scrollLeft+=dx;host.scrollTop+=dy;update(g.lastX,g.lastY)}
     frame=requestAnimationFrame(tick)
   }
-  function clear(){cancelAnimationFrame(frame);gesture?.request.abort();if(gesture?.target.hasPointerCapture(gesture.pointer))gesture.target.releasePointerCapture(gesture.pointer);gesture=undefined;preview.value=null}
+  function clear(){cancelAnimationFrame(frame);gesture?.request.abort();if(gesture?.target.hasPointerCapture(gesture.pointer))gesture.target.releasePointerCapture(gesture.pointer);gesture=undefined;preview.value=null;interacting.value=false}
   function start(event:PointerEvent,revision:BerthRevision){
     if(event.button!==0||!movable(revision)||!scroll.value)return
     clear();suppressClick=false
     const target=event.currentTarget as HTMLElement
     const g={revision,pointer:event.pointerId,x:event.clientX,y:event.clientY,lastX:event.clientX,lastY:event.clientY,scrollLeft:scroll.value.scrollLeft,target,active:false,request:new AbortController()} as NonNullable<typeof gesture>
-    gesture=g
+    gesture=g;interacting.value=true
     void fetchBerthVisit(revision.appointmentId,g.request.signal).then(visit=>{if(gesture===g){g.visit=visit;if(g.active)update(g.lastX,g.lastY)}}).catch(()=>{})
     target.setPointerCapture(event.pointerId)
   }
@@ -59,5 +60,5 @@ export function useBerthDrag(scroll:Ref<HTMLElement|undefined>,schedule:()=>Bert
   window.addEventListener('keydown',key)
   window.addEventListener('blur',cancel)
   onScopeDispose(()=>{clear();window.removeEventListener('keydown',key);window.removeEventListener('blur',cancel)})
-  return {preview,dragging,movable,start,move,end,cancel,click}
+  return {preview,dragging,interacting,movable,start,move,end,cancel,click}
 }

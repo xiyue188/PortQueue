@@ -5,7 +5,7 @@ import type { BerthSchedule, BerthRevision } from '../types/berth'
 import type { BerthProposal } from '../utils/berthPlanning'
 import { useBerthDrag } from '../composables/useBerthDrag'
 import PortIcon from './PortIcon.vue'
-import { berthDay, berthRange, berthTime, revisionLabel } from '../utils/berthPresentation'
+import { berthDay, berthRange, berthTime, revisionLabel, planTimingNotice } from '../utils/berthPresentation'
 import { formatDate } from '../utils/appointmentPresentation'
 const props = defineProps<{ schedule: BerthSchedule; selectedId: string; active:boolean; canArrange:boolean }>()
 const emit = defineEmits<{ select: [id: string]; propose:[revision:BerthRevision,proposal:BerthProposal] }>()
@@ -31,13 +31,28 @@ function captionStyle(revision: BerthRevision) {
   const offset = Math.min(Math.max(0, scrollLeft.value-(left-start.value)/3600_000*48), Math.max(0,width-160))
   return { transform:`translateX(${offset}px)`, maxWidth:`calc(100% - ${offset}px)` }
 }
+// 短时段的标签外置，分轨时连同标签宽度一起避让；色带仍严格按实际时长绘制。
+const labelWidth = 270
+function geometry(revision: BerthRevision) {
+  const left = Math.max(0,(Date.parse(revision.plannedBerthingAt)-start.value)/3600_000*48)
+  const right = Math.min(hours.value*48,(Date.parse(revision.plannedUnberthingAt)-start.value)/3600_000*48)
+  const compact = right-left < labelWidth
+  const labelLeft = Math.max(0,Math.min(left,hours.value*48-labelWidth))
+  return {left,right,compact,labelLeft}
+}
+function shortCaptionStyle(revision:BerthRevision) {
+  const {left,right,labelLeft} = geometry(revision)
+  const visibleLeft = Math.min(hours.value*48-labelWidth, Math.max(labelLeft,Math.min(scrollLeft.value,right-4)))
+  return {left:`${Math.max(0,visibleLeft)-left}px`,width:`${labelWidth}px`}
+}
 const rows = computed(() => props.schedule.resources.map(resource => {
   const trackEnds: number[] = []
   const plans = props.schedule.revisions.filter(r => r.berthId === resource.berthId).sort((a,b) => Date.parse(a.plannedBerthingAt)-Date.parse(b.plannedBerthingAt)).map(revision => {
-    let track = trackEnds.findIndex(t => t <= Date.parse(revision.plannedBerthingAt))
+    const g=geometry(revision), footprintStart=g.compact?g.labelLeft:g.left
+    let track = trackEnds.findIndex(t => t+8 <= footprintStart)
     if (track < 0) track = trackEnds.length
-    trackEnds[track] = Date.parse(revision.plannedUnberthingAt)
-    return {revision,track}
+    trackEnds[track] = g.compact?Math.min(hours.value*48,g.right+labelWidth):g.right
+    return {revision,track,compact:g.compact}
   })
   const occupancies = props.schedule.occupancies.filter(o => o.berthId === resource.berthId)
   return {resource,plans,occupancies,trackCount:Math.max(1,trackEnds.length)}
@@ -53,7 +68,7 @@ document.addEventListener('visibilitychange',syncClock)
 onScopeDispose(()=>{clearInterval(clock);document.removeEventListener('visibilitychange',syncClock)})
 async function current() { await nextTick(); if (scroll.value) scroll.value.scrollLeft = Math.max(0,nowOffset.value-110) }
 watch(() => props.schedule.from, current, {immediate:true})
-defineExpose({ current })
+defineExpose({ current, interacting:drag.interacting })
 </script>
 <template>
   <section class="bp-schedule glass-panel" aria-label="泊位资源排期">
@@ -66,8 +81,8 @@ defineExpose({ current })
           <div class="bp-resource-label"><strong :title="row.resource.code">{{ row.resource.name }}</strong><small>{{ row.resource.lengthM }} m · 吃水 {{ row.resource.maxDraftM }} m</small><small v-if="row.resource.statusCode !== 'AVAILABLE'">{{ row.resource.statusCode === 'MAINTENANCE' ? '维护中' : '已停用' }}</small></div>
           <div class="bp-lane" :data-berth-id="row.resource.berthId">
             <span v-if="nowOffset >= 0 && nowOffset < hours*48" class="bp-now" :style="{left:`${nowOffset}px`}"></span>
-            <button v-for="{revision:r,track} in row.plans" :key="r.revisionId" class="bp-plan-bar" :class="{candidate:!r.confirmedAt,movable:drag.movable(r),origin:preview?.revision.revisionId===r.revisionId}" :data-status="r.planStatusCode" :data-revision-id="r.revisionId" :style="{...span(r.plannedBerthingAt,r.plannedUnberthingAt),top:`calc(12px + ${track} * var(--bp-track-height))`}" :aria-pressed="selectedId === r.appointmentId" :aria-label="`${r.shipName}，${revisionLabel(r)}，版本${r.versionNo}，${formatDate(r.plannedBerthingAt)}至${formatDate(r.plannedUnberthingAt)}`" :title="`${r.shipName} · ${formatDate(r.plannedBerthingAt)} → ${formatDate(r.plannedUnberthingAt)}${drag.movable(r)?' · 拖动调整，松手后确认':''}`" @pointerdown="drag.start($event,r)" @pointermove="drag.move" @pointerup="drag.end" @pointercancel="drag.cancel" @lostpointercapture="drag.cancel" @click="drag.click($event,()=>emit('select',r.appointmentId))">
-              <span class="bp-plan-caption" :style="captionStyle(r)"><strong><span v-if="drag.movable(r)" class="bp-drag-handle" aria-hidden="true">⠿</span><PortIcon name="ship" :size="18"/>{{ r.shipName }}</strong><span>{{ berthRange(r.plannedBerthingAt,r.plannedUnberthingAt) }} · {{ revisionLabel(r) }}</span></span>
+            <button v-for="{revision:r,track,compact} in row.plans" :key="r.revisionId" class="bp-plan-bar" :class="{compact,candidate:!r.confirmedAt,movable:drag.movable(r),origin:preview?.revision.revisionId===r.revisionId}" :data-status="r.planStatusCode" :data-revision-id="r.revisionId" :style="{...span(r.plannedBerthingAt,r.plannedUnberthingAt),top:`calc(12px + ${track} * var(--bp-track-height))`}" :aria-pressed="selectedId === r.appointmentId" :aria-label="`${r.shipName}，${revisionLabel(r)}，版本${r.versionNo}，${formatDate(r.plannedBerthingAt)}至${formatDate(r.plannedUnberthingAt)}${planTimingNotice(r,now)?'，'+planTimingNotice(r,now):''}`" :title="`${r.shipName} · ${formatDate(r.plannedBerthingAt)} → ${formatDate(r.plannedUnberthingAt)}${planTimingNotice(r,now)?' · '+planTimingNotice(r,now):''}${drag.movable(r)?' · 拖动调整，松手后确认':''}`" @pointerdown="drag.start($event,r)" @pointermove="drag.move" @pointerup="drag.end" @pointercancel="drag.cancel" @lostpointercapture="drag.cancel" @click="drag.click($event,()=>emit('select',r.appointmentId))">
+              <span class="bp-plan-caption" :style="compact ? shortCaptionStyle(r) : captionStyle(r)"><strong><span v-if="drag.movable(r)" class="bp-drag-handle" aria-hidden="true">⠿</span><PortIcon name="ship" :size="18"/>{{ r.shipName }}<PortIcon v-if="planTimingNotice(r,now)" name="clock" :size="14" class="bp-time-alert"/></strong><span>{{ berthRange(r.plannedBerthingAt,r.plannedUnberthingAt) }} · {{ revisionLabel(r) }}</span></span>
             </button>
             <div v-if="preview?.berthId===row.resource.berthId" class="bp-drop-preview" :class="{invalid:!preview.valid}" :style="{...span(preview.plannedBerthingAt,preview.plannedUnberthingAt),top:'12px'}"><strong><PortIcon name="ship" :size="18"/>{{ preview.revision.shipName }}</strong><span>{{ berthRange(preview.plannedBerthingAt,preview.plannedUnberthingAt) }}</span></div>
             <div v-for="(o,index) in row.occupancies" :key="o.executedRevisionId" class="bp-occupancy" :class="{open:!o.actualUnberthingAt}" :style="{...span(o.actualBerthingAt,o.actualUnberthingAt),top:`calc(${15+index*27}px + ${row.trackCount} * var(--bp-track-height))`}"><button :title="`${o.shipName} · ${formatDate(o.actualBerthingAt)} → ${o.actualUnberthingAt ? formatDate(o.actualUnberthingAt) : '未离泊'}`" @click="emit('select',o.appointmentId)">{{ o.shipName }} · {{ o.actualUnberthingAt ? '实际占用' : '未离泊' }}</button></div>

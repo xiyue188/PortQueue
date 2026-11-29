@@ -19,7 +19,7 @@ const current = computed(() => target.value?.versions.find(v => v.isCurrent))
 const latest = computed(() => target.value ? latestRevision(target.value) : undefined)
 const editing = computed(() => mode.value === 'draft' || mode.value === 'adjustments')
 const executing = computed(() => target.value?.planStatusCode === 'EXECUTING')
-const title = computed(() => ({draft:current.value?'编辑草稿':'编制泊位计划',adjustments:executing.value?'延期离泊':'调整泊位安排',confirm:'确认泊位安排',cancel:'取消泊位计划'}[mode.value]))
+const title = computed(() => ({draft:target.value?.canRecompile?'重新编制泊位计划':current.value?'编辑草稿':'编制泊位计划',adjustments:executing.value?'延期离泊':'调整泊位安排',confirm:'确认泊位安排',cancel:'取消泊位计划'}[mode.value]))
 const identity = computed(() => {const user=props.accountSession.session.value?.user;return user?`${user.userId}:${user.roleCode}`:''})
 const permitted = computed(() => ['ADMIN','DISPATCHER'].includes(props.accountSession.session.value?.user?.roleCode ?? ''))
 const local = (time:string) => new Date(Date.parse(time)+8*3600_000).toISOString().slice(0,19)
@@ -38,7 +38,7 @@ async function open(kind:BerthOperationMode,visit:BerthVisitDetail,drop?:BerthPr
   // 实际已开始时只能延长生效安排，不能沿用执行前未确认的调泊候选。
   const selected = executing.value && kind === 'adjustments' ? current.value : latest.value ?? current.value
   const fallback = props.schedule ? findBerthWindow(props.schedule,visit) : undefined
-  const initial = drop ?? selected ?? fallback
+  const initial = drop ?? (visit.canRecompile ? fallback : selected ?? fallback)
   berth.value=initial?.berthId ?? props.schedule?.resources[0]?.berthId ?? ''
   from.value=local(initial?.plannedBerthingAt ?? visit.requestedArrivalAt)
   to.value=local(initial?.plannedUnberthingAt ?? new Date(Date.parse(visit.requestedArrivalAt)+visit.estimatedOperationHours*3600_000).toISOString())
@@ -118,7 +118,7 @@ defineExpose({open,busy,opened})
           <label>计划离泊（北京时间）<input v-model="to" type="datetime-local" step="1" required/></label>
         </div>
         <div v-if="mode !== 'cancel'" class="bp-change-preview">
-          <div v-if="current && editing"><small>{{ current.confirmedAt ? '当前生效' : '原草稿' }} · V{{ current.versionNo }}</small><strong>{{ schedule?.resources.find(r=>r.berthId===current?.berthId)?.name }}</strong><span>{{ formatDate(current.plannedBerthingAt) }} → {{ formatDate(current.plannedUnberthingAt) }}</span></div>
+          <div v-if="current && editing"><small>{{ target?.canRecompile ? '取消前安排' : current.confirmedAt ? '当前生效' : '原草稿' }} · V{{ current.versionNo }}</small><strong>{{ schedule?.resources.find(r=>r.berthId===current?.berthId)?.name }}</strong><span>{{ formatDate(current.plannedBerthingAt) }} → {{ formatDate(current.plannedUnberthingAt) }}</span></div>
           <div><small>{{ mode==='confirm'?'即将生效':mode==='adjustments'?'调整预览':'草稿预览' }}</small><strong>{{ schedule?.resources.find(r=>r.berthId===berth)?.name }}</strong><span>{{ previewTime(proposal.plannedBerthingAt) }} → {{ previewTime(proposal.plannedUnberthingAt) }}</span></div>
         </div>
         <p v-if="mode === 'adjustments'" class="bp-operation-note">保存后等待确认，当前安排继续生效。</p>

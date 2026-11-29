@@ -25,7 +25,9 @@ const isPresent = computed(() => !!detail.value?.enteredAt && !detail.value.left
 const canReorderSelected = computed(() => canArrange.value && (queue.value?.items.length ?? 0) > 1
   && !!queue.value?.items.some(ship => ship.queueEntryId === detail.value?.queueEntryId))
 const matching = computed(() => queue.value?.items.filter(s => `${s.shipName} ${s.callNo} ${s.appointmentNo}`.toLowerCase().includes(query.value.trim().toLowerCase())) ?? [])
-const statusName = (status: string) => ({ WAITING: '待安排', ASSIGNED: '已安排', CANCELLED: '已撤销', LEFT: '已离锚' }[status] ?? status)
+const statusName = (status: string, appointmentStatus?: string) =>
+  status === 'CANCELLED' && ['PENDING', 'REJECTED'].includes(appointmentStatus ?? '') ? '暂停排队'
+    : ({ WAITING: '待安排', ASSIGNED: '已安排', CANCELLED: '已撤销', LEFT: '已离锚' }[status] ?? status)
 const eventName = (type: string) => ({ ANCHORAGE_ENTER: '实际入锚', ANCHORAGE_LEAVE: '实际离锚', PORT_ENTER: '实际进港', BERTHING: '实际靠泊', UNBERTHING: '实际离泊' }[type] ?? type)
 function waiting(entered: string | null, left: string | null) {
   if (!entered || !queue.value) return '待核对'
@@ -104,13 +106,13 @@ defineExpose({ refresh, locateAppointment, invalidate })
             <div class="aq-capacity" aria-hidden="true"><i :style="{ width: queue?.capacity ? `${Math.min(100,queue.occupiedCount / queue.capacity * 100)}%` : '0%' }"></i></div>
             <button v-if="queue?.cancelled.length" class="aq-link" :aria-expanded="occupancyOpen" @click="occupancyOpen = !occupancyOpen">待离锚 {{ queue.cancelled.length }} 艘 <PortIcon name="down" :size="15"/></button>
             <span v-else>{{ queue?.capacity === null ? '容量未登记' : `余位 ${Math.max(0,(queue?.capacity ?? 0)-(queue?.occupiedCount ?? 0))}` }}</span>
-            <div v-if="occupancyOpen" class="aq-occupancy-popover"><button v-for="ship in queue?.cancelled" :key="ship.queueEntryId" @click="select(ship.queueEntryId); occupancyOpen = false"><PortIcon name="ship" :size="18"/><strong>{{ ship.shipName }}</strong><span>已撤销 · 待离锚</span><PortIcon name="arrow" :size="16"/></button></div>
+            <div v-if="occupancyOpen" class="aq-occupancy-popover"><button v-for="ship in queue?.cancelled" :key="ship.queueEntryId" @click="select(ship.queueEntryId); occupancyOpen = false"><PortIcon name="ship" :size="18"/><strong>{{ ship.shipName }}</strong><span>{{ statusName(ship.statusCode, ship.appointmentStatusCode) }} · 可登记离锚</span><PortIcon name="arrow" :size="16"/></button></div>
           </footer>
         </section>
         <aside class="aq-detail glass-panel" :aria-busy="detailLoading">
           <template v-if="detail">
             <div class="aq-scene" :style="{ backgroundImage: `url(${scene})` }"></div>
-            <div class="aq-detail-body"><div class="aq-identity"><h2>{{ detail.shipName }}</h2><span class="aq-state" :class="{assigned:detail.statusCode === 'ASSIGNED'}">{{ statusName(detail.statusCode) }}</span></div><span class="aq-call">{{ detail.callNo }}</span>
+            <div class="aq-detail-body"><div class="aq-identity"><h2>{{ detail.shipName }}</h2><span class="aq-state" :class="{assigned:detail.statusCode === 'ASSIGNED'}">{{ statusName(detail.statusCode, detail.appointmentStatusCode) }}</span></div><span class="aq-call">{{ detail.callNo }}</span>
               <dl class="aq-facts"><div><dt>实际入锚</dt><dd>{{ formatDate(detail.enteredAt) }}</dd></div><div><dt>{{ detail.leftAt ? '本段停留' : '已等待' }}</dt><dd>{{ waiting(detail.enteredAt,detail.leftAt) }}</dd></div>
                 <div><dt><button v-if="canArrange && isPresent && detail.statusCode !== 'CANCELLED' && area" class="aq-field-action" @click="operation?.open('estimate',area,detail)">人工预计靠泊 <PortIcon name="edit" :size="13"/></button><span v-else>人工预计靠泊</span></dt><dd>{{ formatDate(detail.manualEstimatedBerthingAt) }}</dd></div><div><dt>计划靠泊</dt><dd>{{ formatDate(detail.confirmedBerthingAt) }}</dd></div>
               </dl>

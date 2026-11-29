@@ -11,6 +11,7 @@ export interface AnchorageStay {
   queueEntryId: string; anchorageId: string; appointmentId: string; portCallId: string
   callNo: string; appointmentNo: string; shipId: string; shipName: string
   queuePosition: number | null; priorityLevel: number; statusCode: string
+  appointmentStatusCode?: string
   enteredAt: string | null; leftAt: string | null; legacyEstimatedBerthingAt: string | null
   manualEstimatedBerthingAt: string | null; estimateVersion: string
   confirmedBerthingAt: string | null; confirmedUnberthingAt: string | null

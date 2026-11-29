@@ -9,7 +9,7 @@ import type { BerthRevision } from '../types/berth'
 import type { BerthOperationMode, BerthProposal } from '../utils/berthPlanning'
 import PortIcon from '../components/PortIcon.vue'
 import { formatDate } from '../utils/appointmentPresentation'
-import { berthTime, planLabel } from '../utils/berthPresentation'
+import { berthTime, planLabel, planTimingNotice } from '../utils/berthPresentation'
 import scene from '../assets/port-scene.png'
 import '../styles/berth.css'
 const props = defineProps<{active:boolean; accountSession:SessionClient}>()
@@ -23,6 +23,8 @@ const editable = computed(()=>!!detail.value && detail.value.appointmentStatusCo
 let historyTrigger: HTMLElement | null = null
 const identity = computed(() => { const user = props.accountSession.session.value?.user; return user ? `${user.userId}:${user.roleCode}` : '' })
 const current = computed(() => detail.value?.versions.find(v => v.isCurrent))
+const now = ref(Date.now())
+const timingNotice = computed(()=>planTimingNotice(current.value,now.value))
 const currentResource = computed(() => schedule.value?.resources.find(r => r.berthId === current.value?.berthId))
 const latestCandidate = computed(() => {
   const latest = detail.value?.versions.slice().sort((a,b) => b.versionNo-a.versionNo)[0]
@@ -76,8 +78,19 @@ function changePage(offset:number) { page.value += offset; void model.loadVisits
 async function showHistory() { historyTrigger = document.activeElement as HTMLElement; historyDialog.value?.showModal(); await nextTick() }
 function closeHistory() { historyDialog.value?.close(); historyTrigger?.focus({preventScroll:true}) }
 watch(identity,() => {model.clear(); closeHistory(); feedback.value=''; input.value = ''; keyword.value = ''; page.value = 1; if (identity.value && props.active) void model.refresh()})
-watch(() => props.active, active => { if (!active) {model.suspend();closeHistory()} else if (identity.value) void model.refresh(false) },{immediate:true})
-onScopeDispose(closeHistory)
+watch(() => props.active, active => { if (!active) {model.suspend();closeHistory()} else {now.value=Date.now();if (identity.value) void model.refresh(false)} },{immediate:true})
+// 活跃页轮询真实查询；操作期间冻结排期，避免拖动目标或确认依据被后台刷新替换。
+function refreshIfIdle(force = false) {
+  if (props.active && !document.hidden && identity.value && !timeline.value?.interacting &&
+      !operation.value?.opened && !operation.value?.busy && !historyDialog.value?.open &&
+      !loading.value && !visitsLoading.value && !detailLoading.value) void model.refresh(force)
+}
+function visibilityChanged() { if (document.hidden) model.suspend(); else {now.value=Date.now();refreshIfIdle()} }
+const clock=setInterval(()=>{if(props.active&&!document.hidden)now.value=Date.now()},15_000)
+const poll=setInterval(()=>refreshIfIdle(true),30_000)
+document.addEventListener('visibilitychange',visibilityChanged)
+onScopeDispose(()=>{closeHistory();clearInterval(clock);clearInterval(poll);document.removeEventListener('visibilitychange',visibilityChanged)})
+
 defineExpose({refresh,locateAppointment,invalidate})
 </script>
 <template>
@@ -97,6 +110,7 @@ defineExpose({refresh,locateAppointment,invalidate})
               <header><div class="bp-identity"><h2>{{ detail.shipName }}</h2><span class="bp-state" :class="detail.planStatusCode?.toLowerCase()">{{ planLabel(detail.planStatusCode) }}</span></div><p class="bp-call">{{ detail.callNo }}</p></header>
               <div v-if="current" class="bp-arrangement"><span class="bp-berth-line"><PortIcon name="berth" :size="19"/>{{ currentResource?.name ?? `泊位 ${current.berthId}` }} <small>V{{ current.versionNo }}</small></span><div><small>计划靠泊</small><strong>{{ berthTime(current.plannedBerthingAt) }}</strong><span>{{ formatDate(current.plannedBerthingAt).split(' ')[0] }}</span></div><div><small>计划离泊</small><strong>{{ berthTime(current.plannedUnberthingAt) }}</strong><span>{{ formatDate(current.plannedUnberthingAt).split(' ')[0] }}</span></div></div>
               <div v-else class="bp-no-plan"><PortIcon name="berth" :size="24"/><strong>尚未编制泊位计划</strong></div>
+              <p v-if="timingNotice" class="bp-timing-note"><PortIcon name="clock" :size="16"/>{{ timingNotice }}</p>
               <button v-if="latestCandidate && ['CONFIRMED','EXECUTING'].includes(detail.planStatusCode ?? '')" class="bp-candidate-note" @click="canArrange ? openOperation('confirm') : showHistory()">V{{ latestCandidate.versionNo }} 调整待确认 <PortIcon name="arrow" :size="15"/></button>
               <dl class="bp-facts"><div><dt>船型</dt><dd>{{ detail.shipTypeName }}</dd></div><div><dt>船长 / 吃水</dt><dd>{{ detail.lengthM }} / {{ detail.declaredDraftM }} m</dd></div><div><dt>预计作业</dt><dd>{{ detail.estimatedOperationHours }} 小时</dd></div><div><dt>申请到港</dt><dd>{{ formatDate(detail.requestedArrivalAt) }}</dd></div></dl>
               <p v-if="detail.anchorageName" class="bp-source"><PortIcon name="anchor" :size="17"/>{{ detail.anchorageName }} · {{ detail.leftAt ? '已离锚' : '在锚' }}</p>
@@ -110,6 +124,7 @@ defineExpose({refresh,locateAppointment,invalidate})
                 <button v-if="['CONFIRMED','EXECUTING'].includes(detail.planStatusCode??'')" class="button" @click="openOperation('adjustments')">{{ detail.planStatusCode==='EXECUTING'?'延期离泊':'调整安排' }}</button>
                 <button v-if="['DRAFT','CONFIRMED'].includes(detail.planStatusCode??'')" class="bp-quiet bp-cancel-plan" @click="openOperation('cancel')">取消计划</button>
               </template>
+              <button v-if="canArrange && detail.canRecompile" class="button button-primary" @click="openOperation('draft')">重新编制计划</button>
               <div class="bp-related"><button class="bp-quiet" @click="emit('appointment',detail.appointmentId)">查看进港预约 <PortIcon name="arrow" :size="16"/></button><button v-if="detail.queueEntryId" class="bp-quiet" @click="emit('anchorage',detail.appointmentId)">查看锚地停留 <PortIcon name="anchor" :size="16"/></button></div>
             </footer>
           </template>

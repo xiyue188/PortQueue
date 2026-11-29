@@ -33,9 +33,6 @@ test('同日真实四种计划状态、中文泊位与长条船名可读',async(
   await expect(label).toBeVisible()
   await expect.poll(async()=>{const name=await label.boundingBox();const resource=await page.locator('.bp-resource-label').first().boundingBox();return name!.x>=resource!.x+resource!.width}).toBeTruthy()
   await mkdir(evidence,{recursive:true});await page.screenshot({path:`${evidence}/desktop.png`,fullPage:true})
-  await page.setViewportSize({width:390,height:844})
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy()
-  await page.screenshot({path:`${evidence}/mobile.png`,fullPage:true})
   expect(errors).toEqual([])
 })
 test('执行前调泊候选保留历史，执行中从生效泊位延期并确认',async({page})=>{

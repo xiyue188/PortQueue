@@ -6,7 +6,7 @@ import AppointmentProgress from './AppointmentProgress.vue'
 import AppointmentReview from './AppointmentReview.vue'
 import type { AppointmentItem, AppointmentDetail, AppointmentResubmission } from '../types/appointment'
 import type { SessionClient } from '../composables/useSession'
-import { formatDate } from '../utils/appointmentPresentation'
+import { formatDate, statusLabel } from '../utils/appointmentPresentation'
 const props = defineProps<{ item: AppointmentItem; accountSession: SessionClient }>()
 const emit = defineEmits<{ saved: [id: string, decision: 'APPROVED' | 'REJECTED']; reconcile: [id: string]; anchorage: [id: string]; berth: [id:string] }>()
 const detail = computed(() => 'estimatedOperationHours' in props.item ? props.item as AppointmentDetail : null)
@@ -32,7 +32,7 @@ async function loadHistory() {
   historyError.value = false
   const timeout = setTimeout(() => request.abort(), 12_000)
   try {
-    const response = await fetch(`/api/appointments/${detail.value.appointmentId}/resubmissions`, { signal: request.signal })
+    const response = await fetch(`/api/appointments/${detail.value.appointmentId}/resubmissions`, { signal: request.signal, cache: 'no-store' })
     if (!response.ok) throw new Error('历史申报读取失败')
     const rows = await response.json() as AppointmentResubmission[]
     if (request === historyRequest && !request.signal.aborted) history.value = rows
@@ -70,17 +70,19 @@ async function loadHistory() {
     <div class="review-section"><h3>审核记录</h3>
       <div v-if="item.reviewedAt" class="review-line"><span class="review-icon"><PortIcon name="document" :size="18" /></span><span><strong>{{ item.reviewerName }}</strong><small>{{ formatDate(item.reviewedAt) }}</small></span></div>
       <p class="review-comment">{{ item.reviewedAt ? item.reviewComment ?? '未填写审核意见' : '尚未审核' }}</p>
+      <details v-if="detail?.cancellationReason && historyUser" class="call-details"><summary>撤销原因</summary><p class="review-comment long-value">{{ detail.cancellationReason }}</p></details>
       <details v-if="detail && historyUser" :key="`${detail.appointmentId}:${detail.editVersion}:${historyUser}`" class="call-details" @toggle="($event.currentTarget as HTMLDetailsElement).open && loadHistory()">
         <summary>历次申报</summary>
         <p v-if="historyLoading" role="status">正在读取…</p>
         <button v-else-if="historyError" class="button" @click="loadHistory">重新读取历次申报</button>
-        <p v-else-if="history?.length === 0">暂无重新申报记录。</p>
+        <p v-else-if="history?.length === 0">暂无历史申报。</p>
         <details v-for="attempt in history" :key="attempt.auditId" class="call-details">
-          <summary>{{ formatDate(attempt.submittedAt) }} · 已驳回</summary>
+          <summary>{{ formatDate(attempt.submittedAt) }} · {{ statusLabel(attempt.previousStatusCode ?? 'REJECTED') }}</summary>
           <dl class="detail-facts">
-            <div><dt>驳回人 / 时间</dt><dd>{{ attempt.reviewerName ?? '未记录' }} / {{ formatDate(attempt.reviewedAt) }}</dd></div>
-            <div><dt>驳回原因</dt><dd class="long-value">{{ attempt.reviewComment ?? '未填写审核意见' }}</dd></div>
-            <div><dt>重新申报人 / 时间</dt><dd>{{ attempt.resubmittedBy }} / {{ formatDate(attempt.resubmittedAt) }}</dd></div>
+            <div><dt>审核人 / 时间</dt><dd>{{ attempt.reviewerName ?? '未记录' }} / {{ formatDate(attempt.reviewedAt) }}</dd></div>
+            <div><dt>{{ attempt.previousStatusCode === 'APPROVED' ? '原批准意见' : '驳回原因' }}</dt><dd class="long-value">{{ attempt.reviewComment ?? '未填写审核意见' }}</dd></div>
+            <div><dt>{{ attempt.previousStatusCode === 'APPROVED' ? '提请复审人 / 时间' : '重新申报人 / 时间' }}</dt><dd>{{ attempt.resubmittedBy }} / {{ formatDate(attempt.resubmittedAt) }}</dd></div>
+            <div v-if="attempt.changeReason"><dt>变更原因</dt><dd class="long-value">{{ attempt.changeReason }}</dd></div>
             <div><dt>申请到港 / 离港</dt><dd>{{ formatDate(attempt.requestedArrivalAt) }} / {{ formatDate(attempt.requestedDepartureAt) }}</dd></div>
             <div><dt>计划到港 / 离港</dt><dd>{{ formatDate(attempt.plannedArrivalAt) }} / {{ formatDate(attempt.plannedDepartureAt) }}</dd></div>
             <div><dt>前一港 / 下一港</dt><dd>{{ attempt.previousPortName ?? '未申报' }} / {{ attempt.nextPortName ?? '未申报' }}</dd></div>
@@ -92,9 +94,9 @@ async function loadHistory() {
         </details>
       </details>
     </div>
-    <footer v-if="detail && accountSession.session.value?.user && (detail.hasAnchorageStay || ['APPROVED','COMPLETED'].includes(item.appointmentStatusCode))" class="detail-related">
+    <footer v-if="detail && accountSession.session.value?.user && (detail.hasAnchorageStay || detail.hasBerthPlan || ['APPROVED','COMPLETED'].includes(item.appointmentStatusCode))" class="detail-related">
       <button v-if="detail.hasAnchorageStay" class="button" @click="emit('anchorage',item.appointmentId)">查看锚地停留 <PortIcon name="arrow" :size="16"/></button>
-      <button v-if="['APPROVED','COMPLETED'].includes(item.appointmentStatusCode)" class="button" @click="emit('berth',item.appointmentId)">查看泊位安排 <PortIcon name="berth" :size="16"/></button>
+      <button v-if="detail.hasBerthPlan || ['APPROVED','COMPLETED'].includes(item.appointmentStatusCode)" class="button" @click="emit('berth',item.appointmentId)">查看泊位安排 <PortIcon name="berth" :size="16"/></button>
     </footer>
   </aside>
 </template>

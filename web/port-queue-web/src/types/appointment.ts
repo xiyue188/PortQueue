@@ -41,6 +41,8 @@ export interface AppointmentPage {
 /** 审核资料独立读取，任何字段未加载都不能开放审核。 */
 export interface AppointmentDetail extends AppointmentItem {
   hasAnchorageStay: boolean
+  hasBerthPlan?: boolean
+  cancellationReason?: string | null
   shipId: string; previousPortId: string | null; nextPortId: string | null; editVersion: string
   shipType: string; companyName: string; lengthM: number; breadthM: number; maxDraftM: number
   grossTonnage: number | null; deadweightT: number | null; callNo: string
@@ -52,6 +54,8 @@ export interface AppointmentDetail extends AppointmentItem {
 
 export interface AppointmentResubmission {
   auditId: string
+  previousStatusCode?: AppointmentStatus
+  changeReason?: string | null
   resubmissionKey: string
   resubmittedAt: string
   resubmittedBy: string
@@ -72,4 +76,20 @@ export interface AppointmentResubmission {
   priorityLevel: number
   dangerousGoodsFlag: boolean
   specialRequirement: string | null
+}
+
+export interface AppointmentLifecycleImpact {
+  appointmentId: string
+  appointmentStatusCode: AppointmentStatus
+  operationVersion: string
+  canCancel: boolean
+  canRequestReapproval: boolean
+  hasActualPortEntry: boolean
+  isAtAnchorage: boolean
+  queuePosition: number | null
+  planStatusCode: string | null
+  currentVersionNo: number | null
+  plannedBerthingAt: string | null
+  plannedUnberthingAt: string | null
+  berthName: string | null
 }

@@ -31,6 +31,7 @@ export interface BerthVisitPage {
   items: BerthVisitSummary[]; page: number; pageSize: number; totalCount: number
 }
 export interface BerthVisitDetail extends BerthVisitSummary {
+  canRecompile?: boolean
   cancelledAt: string | null; cancelReason: string | null
   submittedAt: string | null; reviewedAt: string | null; reviewerName: string | null
   enteredAt: string | null; leftAt: string | null; versions: BerthRevision[]

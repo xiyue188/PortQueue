@@ -52,6 +52,7 @@ watch(rows, records => {
   if (!detail.requestedId.value && records.length) detail.select(records.find(r => r.appointmentId === selectedId.value) ?? records[0]!)
 })
 async function reviewed(id: string, decision: 'APPROVED' | 'REJECTED') {
+  anchorageView.value?.invalidate()
   berthView.value?.invalidate()
   saveFeedback.value = decision === 'APPROVED' ? '预约已批准。' : '预约已驳回。'
   await Promise.all([detail.open(id), load(), refreshOverview()])
@@ -59,20 +60,24 @@ async function reviewed(id: string, decision: 'APPROVED' | 'REJECTED') {
   await nextTick(); document.getElementById('appointment-detail')?.focus({ preventScroll: true })
 }
 async function reconcileReview(id: string) {
+  anchorageView.value?.invalidate()
   berthView.value?.invalidate()
   saveFeedback.value = ''
   await Promise.all([detail.open(id), load(), refreshOverview()])
   if (detail.item.value && detail.item.value.appointmentStatusCode !== 'PENDING') saveFeedback.value = '已读取最新审核结果。'
   if (detail.error.value || error.value || overviewError.value) saveFeedback.value = '部分信息暂未刷新，请重试读取后再操作。'
 }
-async function registered(id: string, status: string) {
+async function registered(id: string, status: string, operation?: 'cancel' | 'change') {
+  if (operation) anchorageView.value?.invalidate()
   berthView.value?.invalidate()
   switchView('appointments'); await Promise.all([detail.open(id), load(), refreshOverview()])
-  saveFeedback.value = status === 'DRAFT' ? '草稿已保存。' : status === 'PENDING' ? '预约已提交，等待审核。' : '已读取该登记请求的当前结果。'
+  saveFeedback.value = operation === 'cancel' ? '预约已撤销。' : operation === 'change' ? '变更已提交复审。'
+    : status === 'DRAFT' ? '草稿已保存。' : status === 'PENDING' ? '预约已提交，等待审核。' : '已读取该登记请求的当前结果。'
   if (detail.error.value || error.value || overviewError.value) saveFeedback.value += '部分信息暂未刷新；保存已完成，请重试读取。'
   await nextTick(); document.getElementById('appointment-detail')?.focus({ preventScroll: true })
 }
 async function reconcileRegistration(id: string) {
+  anchorageView.value?.invalidate()
   berthView.value?.invalidate()
   await Promise.all([detail.open(id), load(), refreshOverview()]); saveFeedback.value = detail.error.value ? '暂未读到最新内容，请重试读取。' : '已读取最新内容，请核对预约状态与申报资料。'
 }

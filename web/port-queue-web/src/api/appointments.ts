@@ -1,5 +1,5 @@
 // 只管理预约 HTTP 请求与协议校验，不保存页面状态，不提供 Mock 兜底。
-import { appointmentStatuses, type AppointmentItem, type AppointmentDetail, type AppointmentPage, type AppointmentQuery } from '../types/appointment'
+import { appointmentStatuses, type AppointmentItem, type AppointmentDetail, type AppointmentLifecycleImpact, type AppointmentPage, type AppointmentQuery } from '../types/appointment'
 
 const statusCodes = new Set<string>(appointmentStatuses.map(item => item.code))
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -69,4 +69,30 @@ function isDetail(value: unknown): value is AppointmentDetail {
     && [item.previousPortName, item.nextPortName, item.specialRequirement].every(nullableString)
     && typeof item.dangerousGoodsFlag === 'boolean' && isoTime(item.plannedArrivalAt)
     && (item.plannedDepartureAt === null || isoTime(item.plannedDepartureAt)) && (item.submittedAt === null || isoTime(item.submittedAt))
+}
+
+export async function fetchAppointmentImpact(appointmentId: string, signal: AbortSignal): Promise<AppointmentLifecycleImpact> {
+  const response = await fetch(`/api/appointments/${appointmentId}/lifecycle-impact`, { signal, cache: 'no-store' })
+  if (!response.ok) throw new Error('暂时无法读取本次操作的关联影响，请重试。')
+  const value: unknown = await response.json()
+  if (!isObject(value) || value.appointmentId !== appointmentId ||
+      typeof value.appointmentStatusCode !== 'string' || !statusCodes.has(value.appointmentStatusCode) ||
+      typeof value.operationVersion !== 'string' || !value.operationVersion ||
+      !['canCancel', 'canRequestReapproval', 'hasActualPortEntry', 'isAtAnchorage'].every(key => typeof value[key] === 'boolean') ||
+      ![value.queuePosition, value.currentVersionNo].every(item => item === null || Number.isInteger(item)) ||
+      ![value.plannedBerthingAt, value.plannedUnberthingAt].every(item => item === null || isoTime(item)) ||
+      ![value.planStatusCode, value.berthName].every(nullableString)) {
+    throw new Error('关联影响响应异常，请重新读取。')
+  }
+  return value as unknown as AppointmentLifecycleImpact
+}
+
+export async function findAppointmentLifecycleReceipt(appointmentId: string, requestKey: string, signal: AbortSignal) {
+  const response = await fetch(`/api/appointments/${appointmentId}/lifecycle-receipts/${requestKey}`, { signal, cache: 'no-store' })
+  if (response.status === 404) return false
+  if (!response.ok) throw new Error('操作回执暂时无法读取。')
+  const value: unknown = await response.json()
+  if (!isObject(value) || value.appointmentId !== appointmentId ||
+      typeof value.appointmentStatusCode !== 'string' || !statusCodes.has(value.appointmentStatusCode)) throw new Error('操作回执响应异常。')
+  return true
 }

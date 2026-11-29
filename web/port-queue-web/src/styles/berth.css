@@ -237,3 +237,21 @@
 .bp-operation footer{display:flex;justify-content:flex-end;gap:10px;margin-top:22px}
 @media(max-width:700px){.bp-operation{padding:20px}.bp-operation-fields{grid-template-columns:1fr}.bp-window{justify-self:start}.bp-operation input,.bp-operation select,.bp-operation textarea{font-size:16px}.bp-inline-feedback{order:4;max-width:100%}.bp-feedback{right:16px;bottom:16px}}
 @media(prefers-reduced-motion:reduce){.bp-plan-bar,.bp-drop-preview{transition:none}}
+
+/* 文字与时间色带解耦：短条不人为放大，完整标签占独立轨道；拖动仍作用于同一版本。 */
+.bp-axis{--bp-track-height:78px}
+.bp-plan-bar.compact{height:67px;overflow:visible;padding:0;background:none!important;border:0!important;box-shadow:none;color:#174b70!important}
+.bp-plan-bar.compact::after{content:'';position:absolute;bottom:0;left:0;right:0;height:12px;border:1px solid #72b0da;border-radius:4px;background:#85c6ee;pointer-events:none}
+.bp-plan-bar.compact[data-status=COMPLETED]::after{background:#c7dde9;border-color:#91b4cb}
+.bp-plan-bar.compact[data-status=EXECUTING]:not(.candidate)::after{background:#204f72;border-color:#204f72}
+.bp-plan-bar.compact.candidate::after{background:#e3f3ff;border:1px dashed #1974b5}
+.bp-plan-bar.compact .bp-plan-caption{position:absolute;top:0;gap:5px;max-width:none;overflow:visible;padding:3px 0;pointer-events:auto;line-height:19px}
+.bp-plan-bar.compact .bp-plan-caption strong{font-size:15px}
+.bp-plan-bar.compact .bp-plan-caption>span{font-size:12px;color:#305e7d}
+.bp-plan-bar.compact[aria-pressed=true]{outline:none}
+.bp-plan-bar.compact[aria-pressed=true]::after{outline:2px solid #0872dc;outline-offset:2px}
+.bp-plan-bar.compact[aria-pressed=true] .bp-plan-caption{color:#075ca6}
+.bp-plan-bar.compact:focus-visible .bp-plan-caption{outline:2px solid #0872dc;outline-offset:2px;border-radius:4px}
+.bp-time-alert{flex:none;color:#876139}
+.bp-timing-note{display:flex;align-items:flex-start;gap:8px;font-size:13px;line-height:1.65;color:#715531;background:#f6eddf;padding:10px 12px;border-radius:7px}
+.bp-timing-note svg{flex:none;margin-top:3px}
