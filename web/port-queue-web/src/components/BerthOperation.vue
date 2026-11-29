@@ -35,7 +35,8 @@ async function open(kind:BerthOperationMode,visit:BerthVisitDetail,drop?:BerthPr
   if (!permitted.value || busy.value) return
   if (uncertain.value && pending) {resume();return}
   target.value=JSON.parse(JSON.stringify(visit));mode.value=kind;error.value='';checked.value='';conflict.value=false;checkedMissing.value=false;windowMessage.value='';reason.value='';pending=undefined
-  const selected = latest.value ?? current.value
+  // 实际已开始时只能延长生效安排，不能沿用执行前未确认的调泊候选。
+  const selected = executing.value && kind === 'adjustments' ? current.value : latest.value ?? current.value
   const fallback = props.schedule ? findBerthWindow(props.schedule,visit) : undefined
   const initial = drop ?? selected ?? fallback
   berth.value=initial?.berthId ?? props.schedule?.resources[0]?.berthId ?? ''
@@ -59,7 +60,7 @@ async function submit() {
   if(mode.value!=='cancel' && qualificationError.value){error.value=qualificationError.value;return}
   if (editing.value && (!Number.isFinite(Date.parse(proposal.value.plannedBerthingAt)) || Date.parse(proposal.value.plannedUnberthingAt)<=Date.parse(proposal.value.plannedBerthingAt))) {error.value='计划离泊须晚于计划靠泊。';return}
   if (mode.value!=='confirm' && !reason.value.trim()) {error.value='请填写原因。';return}
-  const body:BerthWriteBody={requestKey:crypto.randomUUID(),expectedCurrentRevisionId:current.value?.revisionId??null,expectedLatestRevisionId:latest.value?.revisionId??null,
+  const body:BerthWriteBody={requestKey:crypto.randomUUID(),expectedPlanStatusCode:target.value.planStatusCode,expectedCurrentRevisionId:current.value?.revisionId??null,expectedLatestRevisionId:latest.value?.revisionId??null,
     ...(editing.value?{...proposal.value,reason:reason.value.trim()}:mode.value==='confirm'?{revisionId:latest.value?.revisionId}:{reason:reason.value.trim()})}
   pending={id:target.value.appointmentId,body,mode:mode.value};busy.value=true;error.value='';const token=generation
   try {const result=await writeBerth(pending.id,pending.mode,body,props.accountSession.session.value?.csrfToken??'');if(token===generation)saved(result)}
@@ -111,14 +112,14 @@ defineExpose({open,busy,opened})
     <form ref="form" @submit.prevent="submit">
       <fieldset :disabled="busy || uncertain || conflict">
         <div v-if="editing" class="bp-operation-fields">
-          <label>泊位<select v-model="berth" required :disabled="executing"><option v-for="r in schedule?.resources" :key="r.berthId" :value="r.berthId" :disabled="!!target && !!resourceIssue(r,target)">{{ r.code }} · {{ r.name }}{{ target && resourceIssue(r,target) ? '（不适用）' : '' }}</option></select></label>
+          <label>泊位<select v-model="berth" required :disabled="executing"><option v-for="r in schedule?.resources" :key="r.berthId" :value="r.berthId" :disabled="!!target && !!resourceIssue(r,target)">{{ r.name }}{{ target && resourceIssue(r,target) ? '（不适用）' : '' }}</option></select></label>
           <button v-if="!executing" type="button" class="bp-quiet bp-window" @click="findWindow">查找可用窗口 <PortIcon name="search" :size="16"/></button>
           <label>计划靠泊（北京时间）<input v-model="from" type="datetime-local" step="1" required :disabled="executing"/></label>
           <label>计划离泊（北京时间）<input v-model="to" type="datetime-local" step="1" required/></label>
         </div>
         <div v-if="mode !== 'cancel'" class="bp-change-preview">
-          <div v-if="current && editing"><small>{{ current.confirmedAt ? '当前生效' : '原草稿' }} · V{{ current.versionNo }}</small><strong>{{ schedule?.resources.find(r=>r.berthId===current?.berthId)?.code }}</strong><span>{{ formatDate(current.plannedBerthingAt) }} → {{ formatDate(current.plannedUnberthingAt) }}</span></div>
-          <div><small>{{ mode==='confirm'?'即将生效':mode==='adjustments'?'调整预览':'草稿预览' }}</small><strong>{{ schedule?.resources.find(r=>r.berthId===berth)?.code }}</strong><span>{{ previewTime(proposal.plannedBerthingAt) }} → {{ previewTime(proposal.plannedUnberthingAt) }}</span></div>
+          <div v-if="current && editing"><small>{{ current.confirmedAt ? '当前生效' : '原草稿' }} · V{{ current.versionNo }}</small><strong>{{ schedule?.resources.find(r=>r.berthId===current?.berthId)?.name }}</strong><span>{{ formatDate(current.plannedBerthingAt) }} → {{ formatDate(current.plannedUnberthingAt) }}</span></div>
+          <div><small>{{ mode==='confirm'?'即将生效':mode==='adjustments'?'调整预览':'草稿预览' }}</small><strong>{{ schedule?.resources.find(r=>r.berthId===berth)?.name }}</strong><span>{{ previewTime(proposal.plannedBerthingAt) }} → {{ previewTime(proposal.plannedUnberthingAt) }}</span></div>
         </div>
         <p v-if="mode === 'adjustments'" class="bp-operation-note">保存后等待确认，当前安排继续生效。</p>
         <p v-if="mode === 'cancel'" class="bp-operation-note">取消后释放计划窗口；已登记的锚地停留和历史版本保留。</p>

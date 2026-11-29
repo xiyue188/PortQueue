@@ -26,6 +26,9 @@ const current = computed(() => detail.value?.versions.find(v => v.isCurrent))
 const currentResource = computed(() => schedule.value?.resources.find(r => r.berthId === current.value?.berthId))
 const latestCandidate = computed(() => {
   const latest = detail.value?.versions.slice().sort((a,b) => b.versionNo-a.versionNo)[0]
+  if (detail.value?.planStatusCode === 'EXECUTING' && current.value && latest &&
+    (latest.berthId !== current.value.berthId || Date.parse(latest.plannedBerthingAt) !== Date.parse(current.value.plannedBerthingAt) ||
+      Date.parse(latest.plannedUnberthingAt) <= Date.parse(current.value.plannedUnberthingAt))) return undefined
   return latest && !latest.confirmedAt && latest.versionNo > (current.value?.versionNo ?? 0) ? latest : undefined
 })
 const pageCount = computed(() => Math.max(1,Math.ceil((visits.value?.totalCount ?? 0)/8)))

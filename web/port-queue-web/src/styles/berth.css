@@ -34,13 +34,13 @@
 .bp-ticks>span{position:absolute;top:0;height:100%;padding:14px 5px;font-size:12px;color:#426987;border-left:1px solid #91b3cc4d;white-space:nowrap}
 .bp-resource-row{display:flex;flex:1;border-bottom:1px solid var(--line)}
 .bp-resource-label{width:142px;min-width:142px;position:sticky;left:0;z-index:4;background:#e3eff7;display:flex;flex-direction:column;justify-content:center;gap:8px;padding:14px}
-.bp-resource-label strong{display:flex;align-items:center;gap:6px;font-size:19px;color:#224d6e}
+.bp-resource-label strong{display:flex;align-items:center;gap:6px;font-size:16px;color:#224d6e}
 .bp-resource-label span,.bp-resource-label small{font-size:12px;color:#3b617d}
 .bp-lane{position:relative;flex:1;min-width:0;background:repeating-linear-gradient(90deg,transparent 0,transparent 47px,#90b3ca26 47px,#90b3ca26 48px);isolation:isolate}
 .bp-now{position:absolute;top:0;bottom:0;width:1px;background:#1681d5;pointer-events:none;z-index:3}
 .bp-plan-bar{position:absolute;height:59px;border-radius:9px;padding:8px 11px;display:flex;flex-direction:column;gap:5px;text-align:left;white-space:nowrap;overflow:hidden;background:linear-gradient(110deg,#acd8f6,#80bfea);border:1px solid #72b0da;color:#0d4167;box-shadow:0 3px 6px #225e7e12;user-select:none;z-index:2}
 .bp-plan-bar strong{font-size:15px;display:flex;align-items:center;gap:7px;font-weight:650;line-height:20px}
-.bp-plan-bar>span{font-size:12px}
+.bp-plan-caption{display:flex;flex-direction:column;gap:5px;min-width:0;overflow:hidden;font-size:12px;pointer-events:none}.bp-plan-caption strong,.bp-plan-caption>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bp-plan-bar[aria-pressed=true]{outline:2px solid #0872dc;outline-offset:2px}
 .bp-plan-bar[data-status=EXECUTING]:not(.candidate){background:linear-gradient(110deg,#275b80,#173c5b);border-color:#1e5477;color:#f1f9ff}
 .bp-plan-bar[data-status=COMPLETED]{background:#d1e4ee;border-color:#aecada;color:#355e77;box-shadow:none}
@@ -187,7 +187,7 @@
 @media(max-height:820px) and (min-width:1051px){
   .bp-axis{--bp-row-min:84px;--bp-track-height:52px}
   .bp-resource-label{gap:4px;padding-block:8px}
-  .bp-resource-label strong{font-size:18px}
+  .bp-resource-label strong{font-size:16px}
   .bp-resource-label strong svg{display:none}
 }
 /* 办理与拖动沿用资源图的比例，操作预览与数据库已保存状态明确区分。 */

@@ -9,7 +9,7 @@ public interface IBerthOperations
 public sealed record BerthOperation(string Action, long AppointmentId, Guid RequestKey,
     long? ExpectedCurrentRevisionId, long? ExpectedLatestRevisionId, long? BerthId = null,
     DateTimeOffset? PlannedBerthingAt = null, DateTimeOffset? PlannedUnberthingAt = null,
-    string? Reason = null, long? RevisionId = null);
+    string? Reason = null, long? RevisionId = null, string? ExpectedPlanStatusCode = null);
 
 public sealed record BerthOperationResult(string AppointmentId, string BerthPlanId, string RevisionId,
     string CurrentRevisionId, string PlanStatusCode, int VersionNo, bool Replayed, bool Unchanged);

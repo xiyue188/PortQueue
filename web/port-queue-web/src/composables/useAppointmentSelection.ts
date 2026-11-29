@@ -10,9 +10,12 @@ export function useAppointmentSelection() {
   const requestedId = ref<string>()
   let controller: AbortController | undefined
   let sequence = 0
-  function clear() {
+  function invalidate() {
     sequence++; controller?.abort(); item.value = null
-    loading.value = false; error.value = ''; requestedId.value = undefined
+    loading.value = false; error.value = ''
+  }
+  function clear() {
+    invalidate(); requestedId.value = undefined
   }
   function select(record: AppointmentItem) { void open(record.appointmentId) }
   async function open(id: string) {
@@ -36,5 +39,5 @@ export function useAppointmentSelection() {
   }
   function retry() { if (requestedId.value) void open(requestedId.value) }
   onScopeDispose(clear)
-  return { item, loading, error, requestedId, clear, select, open, retry }
+  return { item, loading, error, requestedId, clear, invalidate, select, open, retry }
 }

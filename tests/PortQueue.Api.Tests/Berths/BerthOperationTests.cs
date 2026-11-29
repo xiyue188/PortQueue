@@ -55,7 +55,7 @@ public sealed class BerthOperationTests(AppointmentDatabaseFixture fixture) : IC
         var (client, _) = await Login(factory, "DISPATCHER"); using var loggedIn = client;
         var body = Save(seed); var saved = await Success(client, Url(seed, "draft"), body);
         var replay = await Success(client, Url(seed, "draft"), body); Assert.Equal(saved.RevisionId, replay.RevisionId); Assert.True(replay.Replayed);
-        var noop = await Success(client, Url(seed, "draft"), body with { RequestKey = Guid.NewGuid(), ExpectedCurrentRevisionId = saved.CurrentRevisionId, ExpectedLatestRevisionId = saved.RevisionId });
+        var noop = await Success(client, Url(seed, "draft"), body with { RequestKey = Guid.NewGuid(), ExpectedCurrentRevisionId = saved.CurrentRevisionId, ExpectedLatestRevisionId = saved.RevisionId, ExpectedPlanStatusCode = saved.PlanStatusCode });
         Assert.True(noop.Unchanged); Assert.Equal(saved.RevisionId, noop.RevisionId);
         using var mismatch = await Send(client, Url(seed, "draft"), body with { Reason = "不同内容" }); await Error(mismatch, "BERTH_REQUEST_MISMATCH");
         var lookedUp = await client.GetFromJsonAsync<BerthOperationResult>($"/api/berths/requests/{body.RequestKey}"); Assert.Equal(saved.RevisionId, lookedUp!.RevisionId); Assert.True(lookedUp.Replayed);
@@ -125,6 +125,38 @@ public sealed class BerthOperationTests(AppointmentDatabaseFixture fixture) : IC
     }
 
     [Fact]
+    public async Task CancellationPreviewedAsDraftCannotRevokeAnotherSessionsFirstConfirmation()
+    {
+        var seed = await Seed();
+        await using var factory = fixture.Factory.WithWebHostBuilder(_ => { });
+        var (client, actor) = await Login(factory, "DISPATCHER"); using var loggedIn = client;
+        var draft = await Success(client, Url(seed, "draft"), Save(seed));
+        var cancel = new BerthCancelRequest(Guid.NewGuid(), draft.CurrentRevisionId, draft.RevisionId, "撤回草稿")
+            { ExpectedPlanStatusCode = draft.PlanStatusCode };
+        var confirm = Confirm(draft);
+        await using var db = new SqlConnection(fixture.ConnectionString);
+        await db.OpenAsync();
+        using var transaction = db.BeginTransaction();
+        var confirmation = await db.QuerySingleAsync<string>("""
+            EXEC dbo.usp_operate_berth_plan 'CONFIRM',@ap,@key,@version,@version,@actor,
+                @revision_id=@version,@expected_plan_status_code='DRAFT';
+            """, new { ap = seed.Appointment, key = confirm.RequestKey, version = draft.RevisionId, actor }, transaction);
+        Assert.Equal(draft.RevisionId, JsonSerializer.Deserialize<BerthOperationResult>(confirmation)!.CurrentRevisionId);
+        var cancellation = Send(client, Url(seed, "cancel"), cancel);
+        await Task.Delay(150); Assert.False(cancellation.IsCompleted);
+        transaction.Commit();
+        using var stale = await cancellation; await Error(stale, "BERTH_VERSION_CHANGED");
+        using var missing = await Send(client, Url(seed, "cancel"), cancel with { ExpectedPlanStatusCode = null });
+        await Error(missing, "BERTH_VERSION_CHANGED");
+        Assert.Equal("CONFIRMED", await db.ExecuteScalarAsync<string>("SELECT plan_status_code FROM dbo.berth_plan WHERE berth_plan_id=@id", new { id = draft.BerthPlanId }));
+        using var noReceipt = await client.GetAsync($"/api/berths/requests/{cancel.RequestKey}");
+        Assert.Equal(HttpStatusCode.NotFound, noReceipt.StatusCode);
+        Assert.True((await Success(client, Url(seed, "confirm"), confirm)).Replayed);
+        using var mismatch = await Send(client, Url(seed, "confirm"), confirm with { ExpectedPlanStatusCode = "CONFIRMED" });
+        await Error(mismatch, "BERTH_REQUEST_MISMATCH");
+    }
+
+    [Fact]
     public async Task AdjustmentKeepsOriginalUntilConfirmationAndStaleCandidateCannotReturn()
     {
         var seed = await Seed(); await using var factory = fixture.Factory.WithWebHostBuilder(_ => { }); var (client, _) = await Login(factory, "DISPATCHER"); using var loggedIn = client;
@@ -159,7 +191,7 @@ public sealed class BerthOperationTests(AppointmentDatabaseFixture fixture) : IC
         Assert.Equal(audit, await CountAudit(db, initial.BerthPlanId));
         Assert.Equal(initial.RevisionId, await db.ExecuteScalarAsync<string>("SELECT CONVERT(varchar(20),revision_id) FROM dbo.berth_plan_revision WHERE berth_plan_id=@id AND is_current=1", new { id = initial.BerthPlanId }));
         Assert.Equal("ASSIGNED", await db.ExecuteScalarAsync<string>("SELECT queue_status_code FROM dbo.anchorage_queue_entry WHERE appointment_id=@id", new { id = seed.Appointment }));
-        var cancel = new BerthCancelRequest(Guid.NewGuid(), candidate.CurrentRevisionId, candidate.RevisionId, "船方取消作业");
+        var cancel = new BerthCancelRequest(Guid.NewGuid(), candidate.CurrentRevisionId, candidate.RevisionId, "船方取消作业") { ExpectedPlanStatusCode = candidate.PlanStatusCode };
         var cancelled = await Success(client, Url(seed, "cancel"), cancel); Assert.Equal("CANCELLED", cancelled.PlanStatusCode);
         Assert.True((await Success(client, Url(seed, "cancel"), cancel)).Replayed);
         Assert.Equal("WAITING", await db.ExecuteScalarAsync<string>("SELECT queue_status_code FROM dbo.anchorage_queue_entry WHERE appointment_id=@id", new { id = seed.Appointment }));
@@ -186,7 +218,8 @@ public sealed class BerthOperationTests(AppointmentDatabaseFixture fixture) : IC
             """, new { ap = seed.Appointment, revision = original.RevisionId, actor, confirmed = before.AddHours(-2).UtcDateTime, entry = before.AddHours(-1).UtcDateTime, berthing = before.UtcDateTime });
         var future = await Success(client, Url(other, "draft"), Save(other));
         using var occupied = await Send(client, Url(other, "confirm"), Confirm(future)); await Error(occupied, "BERTH_ACTUAL_OCCUPIED");
-        using var cancel = await Send(client, Url(seed, "cancel"), new BerthCancelRequest(Guid.NewGuid(), original.RevisionId, original.RevisionId, "不可取消实际记录")); await Error(cancel, "BERTH_CANCEL_FORBIDDEN");
+        original = original with { PlanStatusCode = "EXECUTING" };
+        using var cancel = await Send(client, Url(seed, "cancel"), new BerthCancelRequest(Guid.NewGuid(), original.RevisionId, original.RevisionId, "不可取消实际记录") { ExpectedPlanStatusCode = original.PlanStatusCode }); await Error(cancel, "BERTH_CANCEL_FORBIDDEN");
         using var move = await Send(client, Url(seed, "adjustments"), Save(seed, original)); await Error(move, "BERTH_EXECUTION_RESTRICTED");
         var delay = await Success(client, Url(seed, "adjustments"), Save(seed, original) with { PlannedBerthingAt = Iso(before), PlannedUnberthingAt = Iso(DateTimeOffset.UtcNow.AddHours(3)), Reason = "执行中延期" });
         var confirmed = await Success(client, Url(seed, "confirm"), Confirm(delay)); Assert.Equal("EXECUTING", confirmed.PlanStatusCode);
@@ -333,8 +366,8 @@ public sealed class BerthOperationTests(AppointmentDatabaseFixture fixture) : IC
     private static string Url(SeedData seed, string operation) => $"/api/berths/visits/{seed.Appointment}/{operation}";
     private static string Iso(DateTimeOffset time) => time.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
     private static BerthSaveRequest Save(SeedData seed, BerthOperationResult? version = null) => new(Guid.NewGuid(), version?.CurrentRevisionId, version?.RevisionId,
-        seed.Berth.ToString(CultureInfo.InvariantCulture), Iso(Start), Iso(Start.AddHours(3)), "调度编制");
-    private static BerthConfirmRequest Confirm(BerthOperationResult version) => new(Guid.NewGuid(), version.CurrentRevisionId, version.RevisionId, version.RevisionId);
+        seed.Berth.ToString(CultureInfo.InvariantCulture), Iso(Start), Iso(Start.AddHours(3)), "调度编制") { ExpectedPlanStatusCode = version?.PlanStatusCode };
+    private static BerthConfirmRequest Confirm(BerthOperationResult version) => new(Guid.NewGuid(), version.CurrentRevisionId, version.RevisionId, version.RevisionId) { ExpectedPlanStatusCode = version.PlanStatusCode };
     private static async Task<long> CountAudit(SqlConnection db, string plan) => await db.ExecuteScalarAsync<long>("SELECT COUNT_BIG(*) FROM dbo.audit_log WHERE table_name='berth_plan' AND record_id=@plan", new { plan });
     private static async Task Error(HttpResponseMessage response, string code)
     {

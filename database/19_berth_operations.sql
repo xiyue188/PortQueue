@@ -9,7 +9,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_operate_berth_plan
     @action varchar(30), @appointment_id bigint, @request_key uniqueidentifier,
     @expected_current_revision_id bigint, @expected_latest_revision_id bigint, @operator_id bigint,
     @berth_id bigint=NULL, @planned_berthing_at datetime2(7)=NULL, @planned_unberthing_at datetime2(7)=NULL,
-    @reason nvarchar(max)=NULL, @revision_id bigint=NULL, @home_port_code varchar(10)='SH-YS'
+    @reason nvarchar(max)=NULL, @revision_id bigint=NULL, @home_port_code varchar(10)='SH-YS',
+    @expected_plan_status_code varchar(30)=NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -33,6 +34,9 @@ BEGIN
             @expected_current_revision_id AS expected_current_revision_id,@expected_latest_revision_id AS expected_latest_revision_id,
             @berth_id AS berth_id,@planned_berthing_at AS planned_berthing_at,@planned_unberthing_at AS planned_unberthing_at,
             @reason AS reason,@revision_id AS revision_id,@home_port_code AS home_port_code FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER);
+        -- 无计划的初建请求与历史回放沿用原摘要。已有计划的新操作须绑定预览时的状态。
+        IF @expected_plan_status_code IS NOT NULL
+            SET @payload=JSON_MODIFY(@payload,'$.expected_plan_status_code',@expected_plan_status_code);
         DECLARE @hash varchar(64)=CONVERT(varchar(64),HASHBYTES('SHA2_256',@payload),2),@saved nvarchar(max),@saved_actor bigint;
         SELECT @saved=new_data_json,@saved_actor=operator_id FROM dbo.audit_log
         WHERE table_name='berth_plan' AND JSON_VALUE(new_data_json,'$.request_key')=CONVERT(varchar(36),@request_key);
@@ -58,8 +62,10 @@ BEGIN
             JOIN dbo.terminal t ON t.terminal_id=b.terminal_id JOIN dbo.port p ON p.port_id=t.port_id
             WHERE r.revision_id=@current AND p.port_code=@home_port_code)
             THROW 52408,'Plan does not belong to the home port.',1;
-        IF ISNULL(@current,0)<>ISNULL(@expected_current_revision_id,0) OR ISNULL(@latest,0)<>ISNULL(@expected_latest_revision_id,0)
-            THROW 52409,'Current or latest version has changed.',1;
+        IF (@status IS NULL AND @expected_plan_status_code IS NOT NULL)
+            OR (@status IS NOT NULL AND (@expected_plan_status_code IS NULL OR @expected_plan_status_code<>@status))
+            OR ISNULL(@current,0)<>ISNULL(@expected_current_revision_id,0) OR ISNULL(@latest,0)<>ISNULL(@expected_latest_revision_id,0)
+            THROW 52409,'Plan status, current or latest version has changed.',1;
         IF @action='SAVE_DRAFT' AND @status IS NOT NULL AND @status<>'DRAFT'
             THROW 52410,'Only new or draft plans can save a draft.',1;
         IF @action='SAVE_ADJUSTMENT' AND (@status IS NULL OR @status NOT IN ('CONFIRMED','EXECUTING'))

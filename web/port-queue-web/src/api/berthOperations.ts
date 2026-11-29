@@ -1,6 +1,7 @@
 // 写操作不自动重试；不确定结果通过同一请求键只读核对。
 import type { BerthOperationMode, BerthProposal } from '../utils/berthPlanning'
 export interface BerthWriteBody extends Partial<BerthProposal> {
+  expectedPlanStatusCode: string | null
   requestKey: string; expectedCurrentRevisionId: string | null; expectedLatestRevisionId: string | null
   reason?: string; revisionId?: string
 }

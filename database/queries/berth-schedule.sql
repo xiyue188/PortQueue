@@ -18,6 +18,11 @@ WITH home_resources AS (
       AND r.planned_berthing_at<@ToUtc AND r.planned_unberthing_at>@FromUtc
       AND ((r.is_current=1 AND (bp.plan_status_code='DRAFT' OR r.confirmed_at IS NOT NULL))
         OR (bp.plan_status_code IN ('DRAFT','CONFIRMED','EXECUTING') AND r.confirmed_at IS NULL
+            -- 实际开始后，执行前未确认的调泊意图只保留在版本历史；排期只展示可延期的候选。
+            AND (bp.plan_status_code<>'EXECUTING' OR EXISTS(SELECT 1 FROM dbo.berth_plan_revision active_r
+                WHERE active_r.berth_plan_id=r.berth_plan_id AND active_r.is_current=1
+                    AND active_r.berth_id=r.berth_id AND active_r.planned_berthing_at=r.planned_berthing_at
+                    AND r.planned_unberthing_at>active_r.planned_unberthing_at))
             AND r.version_no>(SELECT current_r.version_no FROM dbo.berth_plan_revision current_r
                 WHERE current_r.berth_plan_id=r.berth_plan_id AND current_r.is_current=1)
             AND r.version_no=(SELECT MAX(latest.version_no) FROM dbo.berth_plan_revision latest

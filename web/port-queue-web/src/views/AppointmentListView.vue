@@ -39,7 +39,7 @@ const detail = useAppointmentSelection()
 // 审核反馈仅属于原预约；主动改变筛选或选择时不能挂到下一条记录上。
 watch(detail.requestedId, (id, previous) => { if (id !== previous) saveFeedback.value = '' })
 const { query, rows, totalCount, totalPages, loading, error, load, search } = list
-const selected = computed(() => detail.loading.value || detail.error.value ? undefined
+const selected = computed(() => detail.loading.value || detail.error.value || (detail.requestedId.value && !detail.item.value) ? undefined
   : detail.item.value ?? (error.value ? undefined : rows.value.find(row => row.appointmentId === selectedId.value) ?? rows.value[0]))
 const { overview, overviewError, overviewLoading, refreshOverview } = useOverview(computed(() => activeView.value === 'overview'))
 const title = computed(() => ({ overview:'总览', appointments:'进港预约', queue:'锚地排队', plans:'泊位计划' }[activeView.value]))
@@ -77,7 +77,11 @@ async function reconcileRegistration(id: string) {
   await Promise.all([detail.open(id), load(), refreshOverview()]); saveFeedback.value = detail.error.value ? '暂未读到最新内容，请重试读取。' : '已读取最新内容，请核对预约状态与申报资料。'
 }
 let listVisited = false
-function ensureList() { if (!listVisited) { listVisited = true; void load() } }
+function ensureList() {
+  if (!listVisited) { listVisited = true; void load() }
+  // 关联业务写入只让详情过期，保留由搜索或跨页入口选中的到访。
+  if (detail.requestedId.value && !detail.item.value && !detail.loading.value) detail.retry()
+}
 function switchView(view: View) {
   if (view !== activeView.value) history.pushState(null, '', `#${view}`)
   activeView.value = view
@@ -107,8 +111,9 @@ function chooseSuggestion(item: AppointmentItem) {
 function refresh() { if (activeView.value === 'queue') { void anchorageView.value?.refresh(); return }; if (activeView.value === 'plans') { void berthView.value?.refresh(); return }; detail.clear(); void refreshOverview(); if (listVisited) void load() }
 async function openAnchorage(id: string) { switchView('queue'); await nextTick(); await anchorageView.value?.locateAppointment(id) }
 async function openBerth(id: string) { switchView('plans'); await nextTick(); await berthView.value?.locateAppointment(id) }
-function anchorageChanged() { berthView.value?.invalidate(); void refreshOverview() }
-function berthChanged() { anchorageView.value?.invalidate(); detail.clear(); void refreshOverview() }
+function invalidateAppointment() { detail.invalidate(); if (activeView.value === 'appointments') detail.retry() }
+function anchorageChanged() { berthView.value?.invalidate(); invalidateAppointment(); void refreshOverview() }
+function berthChanged() { anchorageView.value?.invalidate(); invalidateAppointment(); void refreshOverview() }
 function reset() { detail.clear(); keyword.value = ''; void search('', '') }
 function clearKeyword() { detail.clear(); keyword.value = ''; void search('', (list.pendingQuery.value ?? query.value).status) }
 function filterStatus(status: AppointmentStatus | '') { detail.clear(); void search((list.pendingQuery.value ?? query.value).keyword, status) }

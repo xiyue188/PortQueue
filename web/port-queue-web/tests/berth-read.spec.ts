@@ -39,7 +39,7 @@ test('真实资源、完整清单与同一到访往返',async ({page}) => {
   const rowCount = await page.locator('.bp-resource-row').count()
   await page.getByRole('button',{name:'查看进港预约',exact:true}).filter({visible:true}).click()
   await expect(page.locator('#appointment-detail')).toBeVisible()
-  await expect(page.locator('#appointment-detail .call-details')).toContainText(visit.callNo)
+  await expect(page.locator('#appointment-detail summary').filter({hasText:'到访计划'})).toContainText(visit.callNo)
   await page.getByRole('button',{name:'查看泊位安排',exact:true}).filter({visible:true}).click()
   await expect(page.locator('.bp-detail .bp-call')).toHaveText(visit.callNo)
   await expect(page.locator('.bp-query')).toContainText(visit.callNo)

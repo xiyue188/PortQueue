@@ -22,17 +22,17 @@ public sealed class BerthOperationsController(IBerthOperations operations, IAnti
 
     private Task<IActionResult> Save(string action, long appointmentId, BerthSaveRequest request, CancellationToken cancellationToken) =>
         Write(new BerthOperation(action, appointmentId, request.RequestKey, Id(request.ExpectedCurrentRevisionId), Id(request.ExpectedLatestRevisionId),
-            Id(request.BerthId), AnchorageTime.Parse(request.PlannedBerthingAt), AnchorageTime.Parse(request.PlannedUnberthingAt), request.Reason.Trim()), cancellationToken);
+            Id(request.BerthId), AnchorageTime.Parse(request.PlannedBerthingAt), AnchorageTime.Parse(request.PlannedUnberthingAt), request.Reason.Trim(), ExpectedPlanStatusCode: request.ExpectedPlanStatusCode), cancellationToken);
 
     [HttpPost("api/berths/visits/{appointmentId}/confirm")]
     public Task<IActionResult> Confirm([Range(typeof(long), "1", "9223372036854775807")] long appointmentId,
         BerthConfirmRequest request, CancellationToken cancellationToken) => Write(new BerthOperation("CONFIRM", appointmentId,
-            request.RequestKey, Id(request.ExpectedCurrentRevisionId), Id(request.ExpectedLatestRevisionId), RevisionId: Id(request.RevisionId)), cancellationToken);
+            request.RequestKey, Id(request.ExpectedCurrentRevisionId), Id(request.ExpectedLatestRevisionId), RevisionId: Id(request.RevisionId), ExpectedPlanStatusCode: request.ExpectedPlanStatusCode), cancellationToken);
 
     [HttpPost("api/berths/visits/{appointmentId}/cancel")]
     public Task<IActionResult> Cancel([Range(typeof(long), "1", "9223372036854775807")] long appointmentId,
         BerthCancelRequest request, CancellationToken cancellationToken) => Write(new BerthOperation("CANCEL", appointmentId,
-            request.RequestKey, Id(request.ExpectedCurrentRevisionId), Id(request.ExpectedLatestRevisionId), Reason: request.Reason.Trim()), cancellationToken);
+            request.RequestKey, Id(request.ExpectedCurrentRevisionId), Id(request.ExpectedLatestRevisionId), Reason: request.Reason.Trim(), ExpectedPlanStatusCode: request.ExpectedPlanStatusCode), cancellationToken);
 
     [HttpGet("api/berths/requests/{requestKey:guid}")]
     public async Task<IActionResult> FindRequest(Guid requestKey, CancellationToken cancellationToken)
@@ -61,6 +61,9 @@ public sealed class BerthOperationsController(IBerthOperations operations, IAnti
 
 public abstract record BerthWriteRequest(Guid RequestKey, string? ExpectedCurrentRevisionId, string? ExpectedLatestRevisionId) : IValidatableObject
 {
+    [RegularExpression("^(DRAFT|CONFIRMED|EXECUTING|COMPLETED|CANCELLED)$")]
+    public string? ExpectedPlanStatusCode { get; init; }
+
     public virtual IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (RequestKey == Guid.Empty) yield return new ValidationResult("请求标识不能为空。", [nameof(RequestKey)]);

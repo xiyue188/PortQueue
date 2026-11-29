@@ -16,7 +16,7 @@ public sealed class SqlBerthOperations(ISqlConnectionFactory connections, IConfi
         {
             action = command.Action, appointment_id = command.AppointmentId, request_key = command.RequestKey,
             expected_current_revision_id = command.ExpectedCurrentRevisionId, expected_latest_revision_id = command.ExpectedLatestRevisionId,
-            operator_id = actor, berth_id = command.BerthId, planned_berthing_at = command.PlannedBerthingAt?.UtcDateTime,
+            expected_plan_status_code = command.ExpectedPlanStatusCode, operator_id = actor, berth_id = command.BerthId, planned_berthing_at = command.PlannedBerthingAt?.UtcDateTime,
             planned_unberthing_at = command.PlannedUnberthingAt?.UtcDateTime, reason = command.Reason,
             revision_id = command.RevisionId, home_port_code = HomePortCode
         }, cancellationToken) ?? throw new InvalidOperationException("Berth operation result is missing.");
@@ -47,7 +47,7 @@ public sealed class SqlBerthOperations(ISqlConnectionFactory connections, IConfi
                 52406 => ("PORT_UNAVAILABLE", "本港资料已停用，不能办理泊位计划。", 409),
                 52407 => ("BERTH_VISIT_UNAVAILABLE", "预约尚未获批或到访已结束，请读取最新记录。", 409),
                 52408 => ("BERTH_PLAN_NOT_FOUND", "本港泊位计划不存在。", 404),
-                52409 => ("BERTH_VERSION_CHANGED", "计划的当前版本或最新候选已变化，本次未保存，请读取最新版本后核对。", 409),
+                52409 => ("BERTH_VERSION_CHANGED", "计划状态、当前版本或最新候选已变化，本次未保存，请读取最新版本后核对。", 409),
                 52410 => ("BERTH_STATE_CHANGED", "该计划当前不能执行此操作，请读取最新计划及候选。", 409),
                 52411 => ("INVALID_BERTH_TIME", "计划时间须精确到秒，且离泊晚于靠泊。", 400),
                 52412 => ("BERTH_INCOMPATIBLE", "泊位已停用、受限或船型、船长、吃水、载重吨不满足要求。", 409),

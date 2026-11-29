@@ -56,7 +56,14 @@ async function dragBody(page:Page,revisionId:string,pixels=24,handle=false){
 test('草稿分钟输入、条身拖动取消、确认、调整候选、取消与关联刷新',async({page})=>{
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message))
   await login(page);const {detail,berth,date}=await choose(page)
+  // 关联写入后通过侧栏返回，仍须重读同一次到访的完整详情。
+  await page.getByRole('button',{name:'查看进港预约',exact:true}).filter({visible:true}).click()
+  await expect(page.locator('#appointment-detail summary').filter({hasText:'到访计划'})).toContainText(detail.callNo)
+  await page.getByRole('button',{name:'查看泊位安排',exact:true}).filter({visible:true}).click()
   await saveDraft(page,berth.berthId,date)
+  await page.getByRole('navigation',{name:'业务导航',exact:true}).getByRole('button',{name:'进港预约',exact:true}).click()
+  await expect(page.locator('#appointment-detail summary').filter({hasText:'到访计划'})).toContainText(detail.callNo)
+  await page.getByRole('button',{name:'查看泊位安排',exact:true}).filter({visible:true}).click()
   let record:BerthVisitDetail=await(await page.request.get(`/api/berths/visits/${detail.appointmentId}`)).json()
   expect(record.versions).toHaveLength(1);expect(record.versions[0]!.plannedBerthingAt).toContain('00:07:00')
   const first=record.versions[0]!
@@ -134,7 +141,7 @@ test('原确认断网后产生同状态新候选，核对返回不会确认未�
   const record:BerthVisitDetail=await(await page.request.get(`/api/berths/visits/${detail.appointmentId}`)).json()
   const current=record.versions.find(v=>v.isCurrent)!
   const session=await(await page.request.get('/api/session')).json()
-  const edit=await page.request.post(`/api/berths/visits/${detail.appointmentId}/draft`,{headers:{'X-CSRF-TOKEN':session.csrfToken},data:{requestKey:crypto.randomUUID(),expectedCurrentRevisionId:current.revisionId,expectedLatestRevisionId:current.revisionId,berthId:berth.berthId,plannedBerthingAt:date+'T11:00:00+08:00',plannedUnberthingAt:date+'T13:00:00+08:00',reason:'另一会话更新草稿'}})
+  const edit=await page.request.post(`/api/berths/visits/${detail.appointmentId}/draft`,{headers:{'X-CSRF-TOKEN':session.csrfToken},data:{requestKey:crypto.randomUUID(),expectedPlanStatusCode:record.planStatusCode,expectedCurrentRevisionId:current.revisionId,expectedLatestRevisionId:current.revisionId,berthId:berth.berthId,plannedBerthingAt:date+'T11:00:00+08:00',plannedUnberthingAt:date+'T13:00:00+08:00',reason:'另一会话更新草稿'}})
   expect(edit.ok()).toBeTruthy()
   await dialog(page).getByRole('button',{name:'核对最新记录',exact:true}).click()
   await dialog(page).getByRole('button',{name:'返回编辑',exact:true}).click()
