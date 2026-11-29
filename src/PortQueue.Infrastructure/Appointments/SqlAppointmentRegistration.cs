@@ -31,7 +31,13 @@ public sealed class SqlAppointmentRegistration(ISqlConnectionFactory connections
         }
         catch (SqlException ex) when (ex.Number is >= 52100 and <= 52112)
         {
-            var (code, message, status) = ex.Number switch
+            throw TranslateError(ex.Number, action);
+        }
+    }
+
+    internal static RegistrationException TranslateError(int number, string action)
+    {
+        var (code, message, status) = number switch
             {
                 52101 => ("APPOINTMENT_NOT_FOUND", "预约不存在。", 404),
                 52102 => ("DRAFT_STATE_CHANGED", "预约已提交或航次已开始，不能再修改草稿。", 409),
@@ -45,9 +51,11 @@ public sealed class SqlAppointmentRegistration(ISqlConnectionFactory connections
                 52110 => ("RESUBMISSION_STATE_CHANGED", "仅可重新申报尚未实际办理的已驳回预约。", 409),
                 52111 => ("RESUBMISSION_SHIP_CHANGED", "重新申报必须保留原船舶。", 400),
                 52112 => ("RESUBMISSION_NO_CHANGES", "更正至少一项申报内容后再重新申报。", 400),
+                52113 => ("LIFECYCLE_VERSION_CHANGED", "预约或关联安排已变化，请重新读取影响后确认。", 409),
+                52114 => ("LIFECYCLE_STATE_CHANGED", "当前业务状态已不允许撤销或变更重审。", 409),
+                52115 => ("LIFECYCLE_RESOURCE_CONFLICT", "关联资源状态无法完成操作，请刷新后核对。", 409),
                 _ => ("INVALID_REGISTRATION", "登记内容无效，请检查时间、小数精度和字段范围。", 400)
             };
-            throw new RegistrationException(code, message, status);
-        }
+        return new RegistrationException(code, message, status);
     }
 }

@@ -29,6 +29,7 @@ public class AnchorageQueueItem
     public string PortCallId { get; init; } = string.Empty;
     public string CallNo { get; init; } = string.Empty;
     public string AppointmentNo { get; init; } = string.Empty;
+    public string AppointmentStatusCode { get; init; } = string.Empty;
     public string ShipId { get; init; } = string.Empty;
     public string ShipName { get; init; } = string.Empty;
     public int? QueuePosition { get; init; }
@@ -54,7 +55,6 @@ public sealed class AnchorageStayDetail : AnchorageQueueItem
     public DateTimeOffset? SubmittedAt { get; init; }
     public DateTimeOffset? ReviewedAt { get; init; }
     public string? ReviewerName { get; init; }
-    public string AppointmentStatusCode { get; init; } = string.Empty;
     public IReadOnlyList<AnchorageVisitEvent> Events { get; init; } = [];
 }
 

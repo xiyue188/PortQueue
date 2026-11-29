@@ -15,7 +15,7 @@ namespace PortQueue.Api.Tests.Appointments;
 
 /// <summary>3C真实HTTP与独立SQL库验收：幂等、并发、边界、权限及原子性。</summary>
 [Trait("Category", "Database")]
-public sealed class AppointmentRegistrationTests(AppointmentDatabaseFixture fixture) : IClassFixture<AppointmentDatabaseFixture>
+public sealed partial class AppointmentRegistrationTests(AppointmentDatabaseFixture fixture) : IClassFixture<AppointmentDatabaseFixture>
 {
     private static readonly System.Text.Json.JsonSerializerOptions Json = new(System.Text.Json.JsonSerializerDefaults.Web);
     private async Task<SqlConnection> Connection() { var c = new SqlConnection(fixture.ConnectionString); await c.OpenAsync(); return c; }

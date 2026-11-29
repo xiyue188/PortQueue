@@ -51,6 +51,7 @@ public class BerthVisitSummary
 
 public sealed class BerthVisitDetail : BerthVisitSummary
 {
+    public bool CanRecompile { get; init; }
     public DateTimeOffset? CancelledAt { get; init; }
     public string? CancelReason { get; init; }
     public DateTimeOffset? SubmittedAt { get; init; }

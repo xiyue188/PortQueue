@@ -22,4 +22,6 @@ public sealed record AppointmentResubmission(
     decimal DeclaredDraftM,
     byte PriorityLevel,
     bool DangerousGoodsFlag,
-    string? SpecialRequirement);
+    string? SpecialRequirement,
+    string PreviousStatusCode,
+    string? ChangeReason);
