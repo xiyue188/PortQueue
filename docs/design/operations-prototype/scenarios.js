@@ -1,0 +1,12 @@
+/* 固定合成事实用于6A设计验收；计划与实际分开。所有更改只发生在内存副本。 */
+window.operationsScenario = {
+ now:'2026-11-29T16:00:00+08:00',
+ visits:[
+  {id:'PQ-20261129-000101',ship:'海岚晨星',type:'集装箱船',length:180,draft:9,berth:'集装箱1号泊位',version:2,planStart:'2026-11-29T15:30:00+08:00',planEnd:'2026-11-29T21:30:00+08:00',approved:'2026-11-28T10:20:00+08:00',submitted:'2026-11-28T09:40:00+08:00',confirmed:'2026-11-29T11:10:00+08:00',anchor:'南锚地',events:[['ANCHORAGE_ENTER','2026-11-29T09:15:00+08:00'],['ANCHORAGE_LEAVE','2026-11-29T14:50:00+08:00'],['PORT_ENTER','2026-11-29T15:10:00+08:00']]},
+  {id:'PQ-20261129-000102',ship:'江澜远航',type:'散货船',length:210,draft:10,berth:'综合泊位',version:1,planStart:'2026-11-29T17:00:00+08:00',planEnd:'2026-11-30T03:00:00+08:00',approved:'2026-11-28T13:20:00+08:00',submitted:'2026-11-28T11:10:00+08:00',confirmed:'2026-11-29T10:40:00+08:00',anchor:null,events:[]},
+  {id:'PQ-20261129-000103',ship:'海晏远行',type:'集装箱船',length:200,draft:9.5,berth:'集装箱2号泊位',version:1,planStart:'2026-11-29T06:00:00+08:00',planEnd:'2026-11-29T14:00:00+08:00',approved:'2026-11-28T08:40:00+08:00',submitted:'2026-11-27T15:30:00+08:00',confirmed:'2026-11-28T14:20:00+08:00',anchor:null,events:[['PORT_ENTER','2026-11-29T05:40:00+08:00'],['BERTHING','2026-11-29T06:12:00+08:00']]},
+  {id:'PQ-20261129-000104',ship:'临港晓风',type:'集装箱船',length:165,draft:8,berth:'集装箱1号泊位',version:1,planStart:'2026-11-29T22:00:00+08:00',planEnd:'2026-11-30T04:00:00+08:00',approved:'2026-11-28T16:10:00+08:00',submitted:'2026-11-28T15:05:00+08:00',confirmed:'2026-11-29T12:20:00+08:00',anchor:'北锚地',events:[['ANCHORAGE_ENTER','2026-11-29T13:25:00+08:00']]},
+  {id:'PQ-20261129-000105',ship:'东泽嘉禾',type:'杂货船',length:150,draft:7.5,berth:'综合泊位',version:1,planStart:'2026-11-29T01:00:00+08:00',planEnd:'2026-11-29T09:00:00+08:00',approved:'2026-11-27T17:10:00+08:00',submitted:'2026-11-27T16:00:00+08:00',confirmed:'2026-11-28T09:30:00+08:00',anchor:'南锚地',events:[['ANCHORAGE_ENTER','2026-11-28T20:20:00+08:00'],['ANCHORAGE_LEAVE','2026-11-29T00:10:00+08:00'],['PORT_ENTER','2026-11-29T00:35:00+08:00'],['BERTHING','2026-11-29T01:08:00+08:00'],['UNBERTHING','2026-11-29T08:42:00+08:00']]},
+  {id:'PQ-20261129-000106',ship:'星洲明珠',type:'集装箱船',length:190,draft:9,berth:null,version:null,planStart:null,planEnd:null,approved:'2026-11-29T10:10:00+08:00',submitted:'2026-11-29T09:20:00+08:00',confirmed:null,anchor:'南锚地',events:[['ANCHORAGE_ENTER','2026-11-29T11:45:00+08:00'],['ANCHORAGE_LEAVE','2026-11-29T14:30:00+08:00'],['PORT_ENTER','2026-11-29T14:55:00+08:00']]}
+ ]
+};
