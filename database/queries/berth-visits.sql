@@ -14,7 +14,8 @@ WITH visits AS (
         ORDER BY CASE WHEN q.entered_anchorage_at IS NOT NULL AND q.left_anchorage_at IS NULL THEN 0 ELSE 1 END,
             q.entered_anchorage_at DESC,q.queue_entry_id DESC) stay
     WHERE EXISTS(SELECT 1 FROM dbo.port WHERE port_code=@HomePortCode)
-      AND ((@Scope='waiting' AND aa.appointment_status_code='APPROVED' AND (bp.berth_plan_id IS NULL OR bp.plan_status_code='DRAFT'))
+      AND ((@Scope='waiting' AND aa.appointment_status_code='APPROVED' AND (bp.berth_plan_id IS NULL OR bp.plan_status_code='DRAFT'
+            OR EXISTS(SELECT 1 FROM dbo.fn_berth_recompilation(aa.appointment_id) WHERE CanRecompile=1)))
         OR (@Scope='all' AND (aa.appointment_status_code='APPROVED' OR bp.berth_plan_id IS NOT NULL)))
       AND (bp.berth_plan_id IS NULL OR EXISTS(SELECT 1 FROM dbo.berth_plan_revision r
           JOIN dbo.berth b ON b.berth_id=r.berth_id JOIN dbo.terminal t ON t.terminal_id=b.terminal_id

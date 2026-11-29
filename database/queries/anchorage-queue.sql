@@ -10,7 +10,7 @@ SELECT (
                 CONVERT(varchar(20),q.appointment_id) AS AppointmentId,
                 CONVERT(varchar(20),q.port_call_id) AS PortCallId,pc.call_no AS CallNo,
                 q.appointment_no AS AppointmentNo,CONVERT(varchar(20),q.ship_id) AS ShipId,q.ship_name AS ShipName,
-                q.queue_position AS QueuePosition,q.priority_level AS PriorityLevel,q.queue_status_code AS StatusCode,
+                aa.appointment_status_code AS AppointmentStatusCode,q.queue_position AS QueuePosition,q.priority_level AS PriorityLevel,q.queue_status_code AS StatusCode,
                 TODATETIMEOFFSET(q.entered_anchorage_at,'+00:00') AS EnteredAt,
                 TODATETIMEOFFSET(q.left_anchorage_at,'+00:00') AS LeftAt,
                 TODATETIMEOFFSET(q.estimated_berthing_at,'+00:00') AS LegacyEstimatedBerthingAt,

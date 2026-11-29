@@ -6,7 +6,7 @@ GO
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 GO
-CREATE OR ALTER PROCEDURE dbo.usp_save_appointment
+CREATE OR ALTER PROCEDURE dbo.usp_save_appointment_core
     @action varchar(10), @operator_id bigint, @payload nvarchar(max)=NULL,
     @request_key uniqueidentifier=NULL, @appointment_id bigint=NULL,
     @expected_version bigint=NULL, @submit bit=0
@@ -23,7 +23,7 @@ BEGIN
             JOIN dbo.role r WITH(HOLDLOCK) ON r.role_code=u.role_code
             WHERE u.user_id=@operator_id AND u.status_code='ENABLED' AND r.status_code='ENABLED' AND u.role_code IN('ADMIN','DISPATCHER'))
             THROW 52103,'Registration permission required.',1;
-        IF @action IS NULL OR @action NOT IN('CREATE','EDIT','SUBMIT','RESUBMIT') OR @submit IS NULL OR (@action<>'CREATE' AND @submit=1)
+        IF @action IS NULL OR @action NOT IN('CREATE','EDIT','SUBMIT','RESUBMIT','REAPPROVE') OR @submit IS NULL OR (@action<>'CREATE' AND @submit=1)
             THROW 52100,'Invalid command.',1;
 
         DECLARE @call_id bigint,@status varchar(30),@version bigint,@no varchar(40),@hash varchar(64),
@@ -73,10 +73,11 @@ BEGIN
                         THROW 52104,'Resubmission key already used with different content or actor.',1;
                     SET @replayed=1;
                 END;
-                ELSE IF @status<>'REJECTED' OR EXISTS(SELECT 1 FROM dbo.v_port_event WHERE appointment_id=@appointment_id)
+                ELSE IF @status<>'REJECTED' OR EXISTS(SELECT 1 FROM dbo.v_port_event WHERE appointment_id=@appointment_id AND event_type_code IN ('PORT_ENTER','BERTHING','UNBERTHING'))
                     THROW 52110,'Only rejected appointments without actual activity can be resubmitted.',1;
             END;
-            ELSE IF @status<>'DRAFT' THROW 52102,'Only drafts can be changed or submitted.',1;
+            ELSE IF @action='REAPPROVE' AND @status<>'APPROVED' THROW 52110,'Approval has changed.',1;
+            ELSE IF @action<>'REAPPROVE' AND @status<>'DRAFT' THROW 52102,'Only drafts can be changed or submitted.',1;
             SELECT @version=COALESCE(MAX(audit_id),0) FROM dbo.audit_log WHERE
                 (table_name='arrival_appointment' AND record_id=CONVERT(varchar(100),@appointment_id)) OR
                 (table_name='port_call' AND record_id=CONVERT(varchar(100),@call_id));
@@ -84,7 +85,7 @@ BEGIN
                 THROW 52105,'Appointment changed. Reload before saving.',1;
             SET @old_appointment=(SELECT * FROM dbo.arrival_appointment WHERE appointment_id=@appointment_id FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER);
             SET @old_call=(SELECT * FROM dbo.port_call WITH(UPDLOCK,HOLDLOCK) WHERE port_call_id=@call_id FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER);
-            IF @replayed=0 AND EXISTS(SELECT 1 FROM dbo.port_call WHERE port_call_id=@call_id AND call_status_code<>'PLANNED')
+            IF @replayed=0 AND EXISTS(SELECT 1 FROM dbo.port_call WHERE port_call_id=@call_id AND call_status_code<>'PLANNED' AND NOT (@action IN ('RESUBMIT','REAPPROVE') AND call_status_code='IN_PROGRESS'))
             BEGIN
                 IF @action='RESUBMIT' THROW 52110,'Port call is no longer planned.',1;
                 THROW 52102,'Port call is no longer planned.',1;
@@ -134,9 +135,14 @@ BEGIN
                 OR (JSON_VALUE(@payload,'$.plannedDepartureAt') IS NOT NULL AND @planned_departure IS NULL)
                 THROW 52100,'Invalid registration values.',1;
             IF @hours*3600>DATEDIFF_BIG(SECOND,@arrival,@departure) THROW 52106,'Operation hours exceed requested window.',1;
-            IF @action='RESUBMIT' AND @ship<>TRY_CONVERT(bigint,JSON_VALUE(@old_call,'$.ship_id'))
+            IF @action IN ('RESUBMIT','REAPPROVE') AND @ship<>TRY_CONVERT(bigint,JSON_VALUE(@old_call,'$.ship_id'))
                 THROW 52111,'The ship cannot change on resubmission.',1;
-            IF (@action IN('SUBMIT','RESUBMIT') OR @submit=1) AND SWITCHOFFSET(@arrival,'+00:00')<SYSUTCDATETIME()
+            IF (@action IN('SUBMIT','RESUBMIT','REAPPROVE') OR @submit=1) AND SWITCHOFFSET(@arrival,'+00:00')<SYSUTCDATETIME()
+                AND NOT (@action IN ('REAPPROVE','RESUBMIT')
+                    AND CONVERT(datetime2(0),SWITCHOFFSET(@arrival,'+00:00'))=TRY_CONVERT(datetime2(0),JSON_VALUE(@old_appointment,'$.requested_arrival_at'))
+                    AND (@action='REAPPROVE' OR EXISTS(SELECT 1 FROM dbo.audit_log
+                        WHERE table_name='arrival_appointment' AND record_id=CONVERT(varchar(100),@appointment_id)
+                            AND JSON_VALUE(new_data_json,'$.lifecycle_action')='REAPPROVE')))
                 THROW 52106,'Requested arrival is in the past.',1;
             IF NOT EXISTS(SELECT 1 FROM dbo.ship s WITH(HOLDLOCK) JOIN dbo.dictionary_item d WITH(HOLDLOCK) ON d.dictionary_item_id=s.ship_type_item_id
                 WHERE s.ship_id=@ship AND s.status_code='ACTIVE' AND d.dictionary_type='SHIP_TYPE' AND d.is_enabled=1)
@@ -146,7 +152,7 @@ BEGIN
                 OR (@next IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.port WITH(HOLDLOCK) WHERE port_id=@next AND status_code='ENABLED'))
                 THROW 52107,'Selected port is unavailable.',1;
             DECLARE @now datetime2(0)=SYSUTCDATETIME();
-            SET @status=CASE WHEN @action IN('SUBMIT','RESUBMIT') OR @submit=1 THEN 'PENDING' ELSE 'DRAFT' END;
+            SET @status=CASE WHEN @action IN('SUBMIT','RESUBMIT','REAPPROVE') OR @submit=1 THEN 'PENDING' ELSE 'DRAFT' END;
             IF @action='CREATE'
             BEGIN
                 INSERT dbo.port_call(call_no,ship_id,previous_port_id,next_port_id,planned_arrival_at,planned_departure_at,cargo_teu,cargo_weight_t,call_status_code)
@@ -169,7 +175,7 @@ BEGIN
                     REPLICATE('0',CASE WHEN LEN(@appointment_digits)<6 THEN 6-LEN(@appointment_digits) ELSE 0 END),@appointment_digits)
                     WHERE appointment_id=@appointment_id;
             END
-            ELSE IF @action IN('EDIT','RESUBMIT')
+            ELSE IF @action IN('EDIT','RESUBMIT','REAPPROVE')
             BEGIN
                 UPDATE dbo.port_call SET ship_id=@ship,previous_port_id=@previous,next_port_id=@next,
                     planned_arrival_at=CONVERT(datetime2(0),SWITCHOFFSET(@planned_arrival,'+00:00')),
@@ -178,15 +184,15 @@ BEGIN
                     requested_departure_at=CONVERT(datetime2(0),SWITCHOFFSET(@departure,'+00:00')),estimated_operation_hours=@hours,declared_draft_m=@draft,
                     special_requirement=NULLIF(LTRIM(RTRIM(@requirement)),N''),dangerous_goods_flag=@danger,
                     priority_level=@priority,appointment_status_code=@status,
-                    submitted_at=CASE WHEN @action='RESUBMIT' THEN @now ELSE submitted_at END,
-                    reviewed_by=CASE WHEN @action='RESUBMIT' THEN NULL ELSE reviewed_by END,
-                    reviewed_at=CASE WHEN @action='RESUBMIT' THEN NULL ELSE reviewed_at END,
-                    review_comment=CASE WHEN @action='RESUBMIT' THEN NULL ELSE review_comment END
+                    submitted_at=CASE WHEN @action IN ('RESUBMIT','REAPPROVE') THEN @now ELSE submitted_at END,
+                    reviewed_by=CASE WHEN @action IN ('RESUBMIT','REAPPROVE') THEN NULL ELSE reviewed_by END,
+                    reviewed_at=CASE WHEN @action IN ('RESUBMIT','REAPPROVE') THEN NULL ELSE reviewed_at END,
+                    review_comment=CASE WHEN @action IN ('RESUBMIT','REAPPROVE') THEN NULL ELSE review_comment END
                     WHERE appointment_id=@appointment_id;
             END
             ELSE UPDATE dbo.arrival_appointment SET appointment_status_code='PENDING',submitted_at=@now WHERE appointment_id=@appointment_id;
 
-            IF @action IN('CREATE','EDIT','RESUBMIT')
+            IF @action IN('CREATE','EDIT','RESUBMIT','REAPPROVE')
             BEGIN
                 DECLARE @after_call nvarchar(max)=(SELECT * FROM dbo.port_call WHERE port_call_id=@call_id
                     FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER);
@@ -198,7 +204,7 @@ BEGIN
             DECLARE @after nvarchar(max)=(SELECT * FROM dbo.arrival_appointment WHERE appointment_id=@appointment_id FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER);
             IF @action='CREATE'
                 SET @after=JSON_MODIFY(JSON_MODIFY(@after,'$.request_hash',@hash),'$.request_key',CONVERT(varchar(36),@request_key));
-            IF @action='RESUBMIT'
+            IF @action IN ('RESUBMIT','REAPPROVE')
             BEGIN
                 -- 忽略重新提交产生的状态与审核变化，只比较原申报及到访资料。
                 IF @old_call COLLATE Latin1_General_100_BIN2=@after_call COLLATE Latin1_General_100_BIN2
@@ -208,20 +214,33 @@ BEGIN
                         WHERE [key] NOT IN('appointment_status_code','submitted_at','reviewed_by','reviewed_at','review_comment'))
                     THROW 52112,'Correct at least one declaration value before resubmitting.',1;
                 SET @after=JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(@after,'$.request_hash',@hash),
-                    '$.resubmission_key',CONVERT(varchar(36),@request_key)),'$.call_audit_id',@call_audit);
+                    '$.resubmission_key',CASE WHEN @action='RESUBMIT' THEN CONVERT(varchar(36),@request_key) END),'$.call_audit_id',@call_audit);
             END;
-            INSERT dbo.audit_log(table_name,record_id,operation_type,old_data_json,new_data_json,operator_id)
+            IF @action<>'REAPPROVE'
+                INSERT dbo.audit_log(table_name,record_id,operation_type,old_data_json,new_data_json,operator_id)
                 VALUES('arrival_appointment',CONVERT(varchar(100),@appointment_id),CASE WHEN @action='CREATE' THEN 'INSERT' ELSE 'UPDATE' END,@old_appointment,@after,@operator_id);
         END;
         SELECT @version=COALESCE(MAX(audit_id),0) FROM dbo.audit_log WHERE
             (table_name='arrival_appointment' AND record_id=CONVERT(varchar(100),@appointment_id)) OR (table_name='port_call' AND record_id=CONVERT(varchar(100),@call_id));
         COMMIT TRANSACTION;
-        SELECT CONVERT(varchar(20),@appointment_id) AppointmentId,@status AppointmentStatusCode,CONVERT(varchar(20),@version) EditVersion,@replayed Replayed;
+        IF @action<>'REAPPROVE' SELECT CONVERT(varchar(20),@appointment_id) AppointmentId,@status AppointmentStatusCode,CONVERT(varchar(20),@version) EditVersion,@replayed Replayed;
     END TRY
     BEGIN CATCH
         IF XACT_STATE()<>0 ROLLBACK TRANSACTION;
         THROW;
     END CATCH;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.usp_save_appointment
+    @action varchar(10), @operator_id bigint, @payload nvarchar(max)=NULL,
+    @request_key uniqueidentifier=NULL, @appointment_id bigint=NULL,
+    @expected_version bigint=NULL, @submit bit=0
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @action='REAPPROVE' THROW 52100,'Use the lifecycle operation for reapproval.',1;
+    EXEC dbo.usp_save_appointment_core @action,@operator_id,@payload,@request_key,@appointment_id,@expected_version,@submit;
 END;
 GO
 
@@ -232,7 +251,7 @@ AS
 BEGIN
     SET NOCOUNT ON;
     SELECT CONVERT(varchar(20),a.audit_id) AS AuditId,
-        LOWER(JSON_VALUE(a.new_data_json,'$.resubmission_key')) AS ResubmissionKey,
+        LOWER(COALESCE(JSON_VALUE(a.new_data_json,'$.resubmission_key'),JSON_VALUE(a.new_data_json,'$.lifecycle_key'))) AS ResubmissionKey,
         TODATETIMEOFFSET(a.operated_at,'+00:00') AS ResubmittedAt,
         operator_account.display_name AS ResubmittedBy,
         reviewer.display_name AS ReviewerName, previous_port.port_name AS PreviousPortName,
@@ -250,10 +269,12 @@ BEGIN
         TRY_CONVERT(decimal(12,2),JSON_VALUE(a.old_data_json,'$.declared_draft_m')) AS DeclaredDraftM,
         TRY_CONVERT(tinyint,JSON_VALUE(a.old_data_json,'$.priority_level')) AS PriorityLevel,
         TRY_CONVERT(bit,JSON_VALUE(a.old_data_json,'$.dangerous_goods_flag')) AS DangerousGoodsFlag,
-        JSON_VALUE(a.old_data_json,'$.special_requirement') AS SpecialRequirement
+        JSON_VALUE(a.old_data_json,'$.special_requirement') AS SpecialRequirement,
+        JSON_VALUE(a.old_data_json,'$.appointment_status_code') AS PreviousStatusCode,
+        JSON_VALUE(a.new_data_json,'$.lifecycle_reason') AS ChangeReason
     FROM dbo.arrival_appointment AS appointment
     JOIN dbo.audit_log AS a ON a.table_name='arrival_appointment' AND a.record_id=CONVERT(varchar(100),appointment.appointment_id)
-        AND a.operation_type='UPDATE' AND JSON_VALUE(a.new_data_json,'$.resubmission_key') IS NOT NULL
+        AND a.operation_type='UPDATE' AND (JSON_VALUE(a.new_data_json,'$.resubmission_key') IS NOT NULL OR JSON_VALUE(a.new_data_json,'$.lifecycle_action')='REAPPROVE')
     JOIN dbo.audit_log AS c ON c.audit_id=TRY_CONVERT(bigint,JSON_VALUE(a.new_data_json,'$.call_audit_id'))
         AND c.table_name='port_call' AND c.record_id=CONVERT(varchar(100),appointment.port_call_id)
     JOIN dbo.user_account AS operator_account ON operator_account.user_id=a.operator_id

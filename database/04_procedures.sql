@@ -56,6 +56,27 @@ BEGIN
         WHERE appointment_id=@appointment_id;
         INSERT dbo.audit_log(table_name,record_id,operation_type,old_data_json,new_data_json,operator_id)
         VALUES ('arrival_appointment',CONVERT(varchar(100),@appointment_id),'UPDATE',@before,(SELECT * FROM dbo.arrival_appointment WHERE appointment_id=@appointment_id FOR JSON PATH, INCLUDE_NULL_VALUES, WITHOUT_ARRAY_WRAPPER),@reviewer_id);
+        IF @decision='APPROVED'
+        BEGIN
+            DECLARE @suspended_queue bigint,@anchorage bigint,@queue_before nvarchar(max);
+            SELECT TOP(1) @suspended_queue=TRY_CONVERT(bigint,JSON_VALUE(new_data_json,'$.suspended_queue_entry_id'))
+            FROM dbo.audit_log WHERE table_name='arrival_appointment' AND record_id=CONVERT(varchar(100),@appointment_id)
+                AND JSON_VALUE(new_data_json,'$.lifecycle_action')='REAPPROVE' ORDER BY audit_id DESC;
+            SELECT @anchorage=anchorage_id FROM dbo.v_anchorage_queue WHERE queue_entry_id=@suspended_queue
+                AND appointment_id=@appointment_id AND queue_status_code='CANCELLED'
+                AND entered_anchorage_at IS NOT NULL AND left_anchorage_at IS NULL;
+            IF @anchorage IS NOT NULL
+            BEGIN
+                SET @queue_before=(SELECT * FROM dbo.anchorage_queue_entry WHERE queue_entry_id=@suspended_queue FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER);
+                DECLARE @tail int=(SELECT ISNULL(MAX(queue_position),0)+1 FROM dbo.anchorage_queue_entry WHERE anchorage_id=@anchorage);
+                UPDATE dbo.anchorage_queue_entry SET queue_status_code='WAITING',queue_position=@tail,position_updated_at=@now,
+                    priority_level=(SELECT priority_level FROM dbo.arrival_appointment WHERE appointment_id=@appointment_id)
+                    WHERE queue_entry_id=@suspended_queue;
+                INSERT dbo.audit_log(table_name,record_id,operation_type,old_data_json,new_data_json,operator_id)
+                VALUES('anchorage_queue_entry',CONVERT(varchar(100),@suspended_queue),'UPDATE',@queue_before,
+                    (SELECT * FROM dbo.anchorage_queue_entry WHERE queue_entry_id=@suspended_queue FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER),@reviewer_id);
+            END;
+        END;
         SELECT @appointment_id appointment_id, @decision appointment_status_code;
 
         COMMIT TRANSACTION;
@@ -533,6 +554,10 @@ BEGIN
         IF @event_time IS NULL OR @event_time>@now THROW 52092, 'Event time cannot be null or in the future.', 1;
         IF NOT EXISTS(SELECT 1 FROM dbo.arrival_appointment WHERE appointment_id=@appointment_id AND appointment_status_code='APPROVED')
             THROW 52040, 'Only an approved appointment can enter port.', 1;
+        IF EXISTS(SELECT 1 FROM dbo.arrival_appointment a WHERE a.appointment_id=@appointment_id AND @event_time<a.reviewed_at
+            AND EXISTS(SELECT 1 FROM dbo.audit_log l WHERE l.table_name='arrival_appointment'
+                AND l.record_id=CONVERT(varchar(100),a.appointment_id) AND JSON_VALUE(l.new_data_json,'$.lifecycle_action')='REAPPROVE'))
+            THROW 52043,'Port entry cannot precede the latest reapproval.',1;
         IF EXISTS(SELECT 1 FROM dbo.port_entry_event_link WHERE appointment_id=@appointment_id)
             THROW 52041, 'Appointment already has a port entry event.', 1;
         IF EXISTS(SELECT 1 FROM dbo.v_anchorage_queue WHERE appointment_id=@appointment_id

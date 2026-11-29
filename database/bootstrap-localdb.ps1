@@ -108,6 +108,7 @@ if ($databaseState -eq 'MISSING') {
             '04_procedures.sql',
             '14_appointment_registration.sql',
             '19_berth_operations.sql',
+            '22_appointment_lifecycle.sql',
             '05_seed_reference.sql',
             '15_yangshan_reference.sql',
             '09_permissions.sql'
@@ -132,16 +133,17 @@ DECLARE @view_count int = (SELECT COUNT(*) FROM sys.views WHERE schema_id = SCHE
 DECLARE @procedure_count int = (SELECT COUNT(*) FROM sys.procedures WHERE schema_id = SCHEMA_ID(N'dbo') AND is_ms_shipped = 0);
 DECLARE @trigger_count int = (SELECT COUNT(*) FROM sys.triggers WHERE parent_class = 1 AND is_ms_shipped = 0);
 DECLARE @index_count int = (SELECT COUNT(*) FROM sys.indexes i JOIN sys.tables t ON t.object_id=i.object_id WHERE t.schema_id=SCHEMA_ID(N'dbo') AND t.is_ms_shipped=0 AND i.index_id>0);
-IF @table_count <> 21 OR @view_count <> 3 OR @procedure_count NOT IN (8,9,11,12) OR @trigger_count <> 8
+IF @table_count <> 21 OR @view_count <> 3 OR @procedure_count NOT IN (8,9,11,12,15) OR @trigger_count <> 8
     THROW 53001, 'PortQueue objects are incomplete. See database/README.md for explicit upgrades.', 1;
 IF EXISTS(SELECT 1 FROM (VALUES(N'usp_review_appointment'),(N'usp_adjust_queue'),(N'usp_create_berth_plan_revision'),
     (N'usp_confirm_berth_plan'),(N'usp_record_anchorage_event'),(N'usp_record_port_entry'),
     (N'usp_record_berth_event'),(N'usp_save_appointment')) p(name) WHERE OBJECT_ID(N'dbo.'+p.name,N'P') IS NULL)
     OR (@procedure_count>=9 AND OBJECT_ID(N'dbo.usp_set_anchorage_estimate',N'P') IS NULL)
     OR (@procedure_count>=11 AND (OBJECT_ID(N'dbo.usp_operate_berth_plan',N'P') IS NULL OR OBJECT_ID(N'dbo.usp_get_berth_request',N'P') IS NULL))
-    OR (@procedure_count=12 AND OBJECT_ID(N'dbo.usp_get_appointment_resubmissions',N'P') IS NULL)
+    OR (@procedure_count=15 AND (OBJECT_ID(N'dbo.usp_operate_appointment_lifecycle',N'P') IS NULL OR OBJECT_ID(N'dbo.fn_appointment_lifecycle_impact',N'IF') IS NULL OR OBJECT_ID(N'dbo.fn_berth_recompilation',N'IF') IS NULL))
+    OR (@procedure_count>=12 AND OBJECT_ID(N'dbo.usp_get_appointment_resubmissions',N'P') IS NULL)
     THROW 53001, 'Expected PortQueue procedures are missing. See database/README.md for explicit upgrades.', 1;
-IF @procedure_count<11 PRINT 'Existing database preserved. Apply the explicit stage 5 upgrade before using berth writes.';
+IF @procedure_count<15 PRINT 'Existing database preserved. Apply the explicit lifecycle upgrade in README.md before using the latest API.';
 SELECT DB_NAME() AS current_database, @table_count AS table_count, @view_count AS view_count, @procedure_count AS procedure_count, @trigger_count AS trigger_count, @index_count AS index_count;
 SELECT 'role' AS reference_table, COUNT(*) AS row_count FROM dbo.role
 UNION ALL SELECT 'dictionary_item', COUNT(*) FROM dbo.dictionary_item

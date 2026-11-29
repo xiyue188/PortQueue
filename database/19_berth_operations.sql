@@ -5,6 +5,19 @@ GO
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 GO
+CREATE OR ALTER FUNCTION dbo.fn_berth_recompilation(@appointment_id bigint)
+RETURNS TABLE AS RETURN
+SELECT CONVERT(bit,CASE WHEN aa.appointment_status_code='APPROVED' AND bp.plan_status_code='CANCELLED'
+    AND pc.call_status_code IN ('PLANNED','IN_PROGRESS')
+    AND EXISTS(SELECT 1 FROM dbo.audit_log a WHERE a.table_name='arrival_appointment'
+        AND a.record_id=CONVERT(varchar(100),aa.appointment_id) AND JSON_VALUE(a.new_data_json,'$.lifecycle_action')='REAPPROVE'
+        AND a.audit_id>COALESCE((SELECT MAX(l.audit_id) FROM dbo.audit_log l WHERE l.table_name='berth_plan'
+            AND l.record_id=CONVERT(varchar(100),bp.berth_plan_id) AND JSON_VALUE(l.new_data_json,'$.operation_action')='CANCEL'),0))
+    THEN 1 ELSE 0 END) CanRecompile
+FROM dbo.arrival_appointment aa JOIN dbo.port_call pc ON pc.port_call_id=aa.port_call_id
+LEFT JOIN dbo.berth_plan bp ON bp.appointment_id=aa.appointment_id
+WHERE aa.appointment_id=@appointment_id;
+GO
 CREATE OR ALTER PROCEDURE dbo.usp_operate_berth_plan
     @action varchar(30), @appointment_id bigint, @request_key uniqueidentifier,
     @expected_current_revision_id bigint, @expected_latest_revision_id bigint, @operator_id bigint,
@@ -66,7 +79,11 @@ BEGIN
             OR (@status IS NOT NULL AND (@expected_plan_status_code IS NULL OR @expected_plan_status_code<>@status))
             OR ISNULL(@current,0)<>ISNULL(@expected_current_revision_id,0) OR ISNULL(@latest,0)<>ISNULL(@expected_latest_revision_id,0)
             THROW 52409,'Plan status, current or latest version has changed.',1;
-        IF @action='SAVE_DRAFT' AND @status IS NOT NULL AND @status<>'DRAFT'
+        DECLARE @recompile bit=0;
+        IF @action='SAVE_DRAFT' AND @status='CANCELLED' AND EXISTS(
+            SELECT 1 FROM dbo.fn_berth_recompilation(@appointment_id) WHERE CanRecompile=1)
+            SET @recompile=1;
+        IF @action='SAVE_DRAFT' AND @status IS NOT NULL AND @status<>'DRAFT' AND @recompile=0
             THROW 52410,'Only new or draft plans can save a draft.',1;
         IF @action='SAVE_ADJUSTMENT' AND (@status IS NULL OR @status NOT IN ('CONFIRMED','EXECUTING'))
             THROW 52410,'Only confirmed or executing plans can save an adjustment.',1;
@@ -79,7 +96,7 @@ BEGIN
             SELECT @berth_id=berth_id,@planned_berthing_at=planned_berthing_at,@planned_unberthing_at=planned_unberthing_at
             FROM dbo.berth_plan_revision WHERE revision_id=@revision_id;
         END;
-        IF @action IN ('SAVE_DRAFT','SAVE_ADJUSTMENT') AND EXISTS(SELECT 1 FROM dbo.berth_plan_revision WHERE revision_id=@latest
+        IF @action IN ('SAVE_DRAFT','SAVE_ADJUSTMENT') AND @recompile=0 AND EXISTS(SELECT 1 FROM dbo.berth_plan_revision WHERE revision_id=@latest
             AND berth_id=@berth_id AND planned_berthing_at=@planned_berthing_at AND planned_unberthing_at=@planned_unberthing_at AND revision_reason=@reason)
             SET @unchanged=1;
         IF @action IN ('SAVE_DRAFT','SAVE_ADJUSTMENT','CONFIRM') AND @unchanged=0
@@ -106,7 +123,7 @@ BEGIN
         END;
         IF @action IN ('SAVE_DRAFT','SAVE_ADJUSTMENT')
         BEGIN
-            IF EXISTS(SELECT 1 FROM dbo.berth_plan_revision WHERE revision_id=@latest AND berth_id=@berth_id
+            IF @recompile=0 AND EXISTS(SELECT 1 FROM dbo.berth_plan_revision WHERE revision_id=@latest AND berth_id=@berth_id
                 AND planned_berthing_at=@planned_berthing_at AND planned_unberthing_at=@planned_unberthing_at AND revision_reason=@reason)
             BEGIN
                 SET @revision_id=@latest; SET @unchanged=1;
@@ -121,6 +138,7 @@ BEGIN
                     INSERT dbo.audit_log(table_name,record_id,operation_type,new_data_json,operator_id)
                     VALUES('berth_plan',CONVERT(varchar(100),@plan),'INSERT',(SELECT * FROM dbo.berth_plan WHERE berth_plan_id=@plan FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER),@operator_id);
                 END;
+                IF @recompile=1 SET @status='DRAFT';
                 IF @status='DRAFT' AND @current IS NOT NULL
                 BEGIN
                     SET @before=(SELECT * FROM dbo.berth_plan_revision WHERE revision_id=@current FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER);
@@ -182,8 +200,8 @@ BEGIN
         SET @before=(SELECT * FROM dbo.berth_plan WHERE berth_plan_id=@plan FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER);
         IF @unchanged=0
             UPDATE dbo.berth_plan SET plan_status_code=@status,updated_at=@now,
-                cancelled_at=CASE WHEN @action='CANCEL' THEN @now ELSE cancelled_at END,
-                cancel_reason=CASE WHEN @action='CANCEL' THEN @reason ELSE cancel_reason END WHERE berth_plan_id=@plan;
+                cancelled_at=CASE WHEN @action='CANCEL' THEN @now WHEN @recompile=1 THEN NULL ELSE cancelled_at END,
+                cancel_reason=CASE WHEN @action='CANCEL' THEN @reason WHEN @recompile=1 THEN NULL ELSE cancel_reason END WHERE berth_plan_id=@plan;
         IF @action IN ('CONFIRM','CANCEL') AND @unchanged=0
         BEGIN
             DECLARE @queue bigint,@target varchar(30)=CASE WHEN @action='CONFIRM' THEN 'ASSIGNED' ELSE 'WAITING' END;

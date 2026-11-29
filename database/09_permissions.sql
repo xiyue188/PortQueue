@@ -72,5 +72,9 @@ GRANT SELECT ON dbo.terminal(terminal_name,status_code) TO portqueue_app;
 GRANT SELECT ON dbo.berth(berth_code,length_m,max_draft_m,max_dwt,status_code) TO portqueue_app;
 GRANT SELECT ON dbo.berth_ship_type(berth_id,ship_type_item_id,relation_status) TO portqueue_app;
 GRANT SELECT ON dbo.berth_plan_revision(revision_reason,revised_by,revised_at,confirmed_by) TO portqueue_app;
+GRANT SELECT ON dbo.fn_berth_recompilation TO portqueue_app;
+GRANT SELECT ON dbo.fn_appointment_lifecycle_impact TO portqueue_app;
+GRANT EXECUTE ON dbo.usp_operate_appointment_lifecycle TO portqueue_app;
+GRANT EXECUTE ON dbo.usp_get_appointment_lifecycle_receipt TO portqueue_app;
 COMMIT TRANSACTION;
 GO

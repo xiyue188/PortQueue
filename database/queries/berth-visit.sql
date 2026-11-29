@@ -6,6 +6,7 @@ SELECT (
         aa.estimated_operation_hours AS EstimatedOperationHours,CONVERT(varchar(20),s.ship_type_item_id) AS ShipTypeItemId,
         d.item_name AS ShipTypeName,s.length_m AS LengthM,aa.declared_draft_m AS DeclaredDraftM,s.deadweight_t AS DeadweightT,
         bp.plan_status_code AS PlanStatusCode,CONVERT(varchar(20),bp.berth_plan_id) AS BerthPlanId,
+        (SELECT CanRecompile FROM dbo.fn_berth_recompilation(aa.appointment_id)) AS CanRecompile,
         TODATETIMEOFFSET(bp.cancelled_at,'+00:00') AS CancelledAt,bp.cancel_reason AS CancelReason,
         CONVERT(varchar(20),stay.queue_entry_id) AS QueueEntryId,stay.anchorage_name AS AnchorageName,
         TODATETIMEOFFSET(stay.manual_estimated_berthing_at,'+00:00') AS ManualEstimatedBerthingAt,
