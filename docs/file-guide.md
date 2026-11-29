@@ -19,7 +19,7 @@
 
 ## 数据库
 
-`database/` 是 SQL Server 物理设计和部署脚本的唯一来源。部署顺序以 database/README.md 为准；14 须在 09 权限脚本之前执行；旧青岛场景库须先执行 15，再重跑更新后的 05，不能只按编号排序。
+`database/` 是 SQL Server 物理设计和部署脚本的唯一来源。部署顺序以 database/README.md 为准；14、19 须在 09 权限脚本之前执行；旧青岛场景库须先执行 15，再重跑更新后的 05，不能只按编号排序。
 
 | 路径 | 职责 |
 |---|---|
@@ -29,7 +29,7 @@
 | `03_triggers.sql` | 承担字典类型与标识、事件分类、重复事件和审计只追加等必须靠数据库保护的约束。 |
 | `04_procedures.sql` | 承担预约审核、队列调序、计划版本、计划确认、锚地事件、实际进港和靠离泊等事务写操作。 |
 | `05_seed_reference.sql` | 写入可重复使用的基础字典、港口、锚地、泊位等参考数据；保留停用状态。 |
-| `06_smoke_tests.sql` | 检查 21 表、3 视图、8 过程、8 表级触发器、约束可信状态和业务表索引。 |
+| `06_smoke_tests.sql` | 检查 21 表、3 视图、11 过程、8 表级触发器、约束可信状态和业务表索引。 |
 | `07_business_smoke_test.sql` | 在事务中贯通一条核心业务链路，结束时回滚测试数据。 |
 | `08_constraint_smoke_tests.sql` | 验证错误字典类型等关键非法输入会被拒绝。 |
 | `09_permissions.sql` | 创建应用最小权限角色和无登录验证用户；不创建密码或本机登录。 |
@@ -37,16 +37,18 @@
 | `11_statistics.sql` | 提供等待、偏差、准点率和泊位观测利用率的口径查询。 |
 | `12_refresh_sample_labels.sql` | 整理旧五条样例的展示名称、业务编号和旧审核文案，保留主外键及业务事实，追加审计快照。 |
 | `13_seed_port_scenarios.sql` | 增加 48 条可重跑的合成场景；覆盖六类状态、排队、确认计划与已完成作业。 |
+| `19_berth_operations.sql` | 泊位业务事务与原请求核对；部署在04之后、09之前，保留旧数据。 |
+| `20_business_numbers.sql` | 将有原创建审计证明的旧UUID展示号整理为日期与完整主键编号，保留事实并追加审计，可重复执行。 |
 | `queries/appointments.sql` | API 执行的参数化预约 SELECT；构建时嵌入后端程序集，不部署为新表、视图或过程。 |
 | `queries/overview.sql` | 单条 SELECT 读取独立总览指标、六状态分布及分页实际事件，不跟随预约筛选，不新增持久化对象。 |
 | `tests/database/run_stage1.py` | 创建随机独立测试库，执行业务、权限、回滚、并发和演示数据验收，默认结束后清理。 |
 | `tests/database/check-sql.ps1` | 调用 SQL Server ScriptDom 做静态语法检查，不连接数据库。 |
-| `bootstrap-localdb.ps1` | 本机环境引导：检查/创建/启动实例，数据库不存在时恢复，已有数据库先迁移已知主港场景、再补齐参考数据并验证；不自动更新过程或加载演示业务。 |
+| `bootstrap-localdb.ps1` | 本机环境引导：检查/创建/启动实例，数据库不存在时恢复，已有或安全挂接的数据库只读检查，资料、过程和编号升级必须显式执行。 |
 | `README.md` | 说明 SQL Server 环境、执行顺序、验证方式和常见故障。 |
 
 ## 后端
 
-后端按 API、应用契约、基础设施三层组织。当前完成健康接口、预约、独立总览、真实会话、锚地办理与泊位5A只读查询；泊位写入和独立实际记录仍按阶段接入。
+后端按 API、应用契约、基础设施三层组织。当前完成健康接口、预约、独立总览、真实会话、锚地及泊位5A—5D办理；独立实际记录仍按阶段接入。
 
 | 路径 | 职责 |
 |---|---|
@@ -214,3 +216,14 @@
 | `web/port-queue-web/src/api/berths.ts`、`types/berth.ts`、`utils/berthPresentation.ts` | API结构校验、前端类型、计划/候选文字与北京时间表达。 |
 | `web/port-queue-web/src/styles/berth.css` | 模块专用冰蓝版式、短屏密度和窄屏布局。 |
 | `tests/PortQueue.Api.Tests/Berths/BerthQueryTests.cs`、`web/port-queue-web/tests/berth-read.spec.ts` | 独立数据库/HTTP与真实浏览器任务验收。 |
+
+## 第五阶段5B—5D文件入口
+
+| 路径 | 职责 |
+|---|---|
+| `src/PortQueue.Application/Berths/BerthOperations.cs`、`Infrastructure/Berths/SqlBerthOperations.cs` | 写契约与参数化事务过程调用，错误映射。 |
+| `src/PortQueue.Api/Controllers/BerthOperationsController.cs` | 草稿/调整/确认/取消与原请求核对的HTTP入口，真实权限和CSRF。 |
+| `web/port-queue-web/src/components/BerthOperation.vue` | 按钮和拖动共用办理表单、旧新预览及未知结果核对。 |
+| `web/port-queue-web/src/composables/useBerthDrag.ts`、`utils/berthPlanning.ts` | 条身/把手Pointer拖动、15分钟吸附、资格提示与当前区间窗口建议。 |
+| `web/port-queue-web/src/api/berthOperations.ts` | 不自动重试的写接口与只读回执核对。 |
+| `tests/PortQueue.Api.Tests/Berths/BerthOperationTests.cs`、`web/port-queue-web/tests/berth-operations.spec.ts` | 真实数据库事务/HTTP并发与浏览器完整任务验收；浏览器写测试每轮使用新建隔离样本库。 |

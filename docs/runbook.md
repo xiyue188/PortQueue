@@ -87,7 +87,7 @@ pnpm.cmd install --frozen-lockfile
 powershell -ExecutionPolicy Bypass -File .\database\bootstrap-localdb.ps1
 ```
 
-该脚本检查/启动实例，数据库不存在时恢复结构；已有数据库执行受控主港参考资料迁移、补齐参考数据并验证，不重复建表、不自动加载业务场景、不更新既有业务过程。完整部署及升级顺序见 [数据库说明](../database/README.md)，旧青岛场景库必须先 15、后更新版 05。`.sql` 文件必须通过 SQL Server 扩展、SSMS 或 sqlcmd 执行，不能把路径当作 PowerShell 命令。
+该脚本检查/启动实例，仅全新数据库部署当前结构、过程和参考资料；已有库或安全挂接的旧库只读检查，不自动修改资料、业务编号或过程。完整部署及升级顺序见 [数据库说明](../database/README.md)，旧青岛场景库必须先 15、后更新版 05。`.sql` 文件必须通过 SQL Server 扩展、SSMS 或 sqlcmd 执行，不能把路径当作 PowerShell 命令。
 
 查看对象用 SQL Server 扩展连接 `(localdb)\PortQueueDev / PortQueue`。表结构可展示列、主外键、约束、索引；表数据用 SELECT；业务视图展开 Views 后查询；表级触发器在所属表下查看，不在数据库级 DDL Triggers 节点。
 
