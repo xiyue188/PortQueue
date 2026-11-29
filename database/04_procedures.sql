@@ -181,7 +181,7 @@ BEGIN
 END;
 GO
 
-/* usp_create_berth_plan_revision: 输入/前置条件见 docs/stages/stage-1-database.md；结果在提交前返回主键与状态。 */
+/* usp_create_berth_plan_revision: 输入/前置条件见 docs/stages/stage-1-database.md；旧签名仅供所有者种子兼容，应用使用19中的并发受控入口。 */
 CREATE OR ALTER PROCEDURE dbo.usp_create_berth_plan_revision
     @appointment_id bigint,
     @berth_id bigint,
@@ -201,7 +201,7 @@ BEGIN
             @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=10000;
         IF @lock_result < 0 THROW 52090, 'Schedule is busy. Retry the whole operation.', 1;
         IF NOT EXISTS (SELECT 1 FROM dbo.user_account u JOIN dbo.role r ON r.role_code=u.role_code
-            WHERE u.user_id=@operator_id AND u.status_code='ENABLED' AND r.status_code='ENABLED')
+            WHERE u.user_id=@operator_id AND u.status_code='ENABLED' AND r.status_code='ENABLED' AND u.role_code IN ('ADMIN','DISPATCHER'))
             THROW 52091, 'An enabled operator and role are required.', 1;
         DECLARE @now datetime2(0)=SYSUTCDATETIME(), @before nvarchar(max);
 
@@ -246,9 +246,8 @@ BEGIN
         SET @revision_id=SCOPE_IDENTITY();
         INSERT dbo.audit_log(table_name,record_id,operation_type,old_data_json,new_data_json,operator_id)
         VALUES ('berth_plan_revision',CONVERT(varchar(100),@revision_id),'INSERT',NULL,(SELECT * FROM dbo.berth_plan_revision WHERE revision_id=@revision_id FOR JSON PATH, INCLUDE_NULL_VALUES, WITHOUT_ARRAY_WRAPPER),@operator_id);
-        SELECT @plan_id berth_plan_id,@revision_id revision_id,@version version_no;
-
         COMMIT TRANSACTION;
+        SELECT @plan_id berth_plan_id,@revision_id revision_id,@version version_no;
     END TRY
     BEGIN CATCH
         -- 不吞掉异常，也不让调用者继续提交半完成业务。外层事务一并回滚。
@@ -258,7 +257,7 @@ BEGIN
 END;
 GO
 
-/* usp_confirm_berth_plan: 输入/前置条件见 docs/stages/stage-1-database.md；结果在提交前返回主键与状态。 */
+/* usp_confirm_berth_plan: 输入/前置条件见 docs/stages/stage-1-database.md；旧签名仅供所有者种子兼容，应用使用19中的并发受控入口。 */
 CREATE OR ALTER PROCEDURE dbo.usp_confirm_berth_plan
     @berth_plan_id bigint,
     @revision_id bigint,
@@ -275,7 +274,7 @@ BEGIN
             @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=10000;
         IF @lock_result < 0 THROW 52090, 'Schedule is busy. Retry the whole operation.', 1;
         IF NOT EXISTS (SELECT 1 FROM dbo.user_account u JOIN dbo.role r ON r.role_code=u.role_code
-            WHERE u.user_id=@operator_id AND u.status_code='ENABLED' AND r.status_code='ENABLED')
+            WHERE u.user_id=@operator_id AND u.status_code='ENABLED' AND r.status_code='ENABLED' AND u.role_code IN ('ADMIN','DISPATCHER'))
             THROW 52091, 'An enabled operator and role are required.', 1;
         DECLARE @now datetime2(0)=SYSUTCDATETIME(), @before nvarchar(max);
 
@@ -342,9 +341,8 @@ BEGIN
             INSERT dbo.audit_log(table_name,record_id,operation_type,old_data_json,new_data_json,operator_id)
         VALUES ('anchorage_queue_entry',CONVERT(varchar(100),@queue_id),'UPDATE',@before,(SELECT * FROM dbo.anchorage_queue_entry WHERE queue_entry_id=@queue_id FOR JSON PATH, INCLUDE_NULL_VALUES, WITHOUT_ARRAY_WRAPPER),@operator_id);
         END;
-        SELECT @berth_plan_id berth_plan_id,@revision_id revision_id;
-
         COMMIT TRANSACTION;
+        SELECT @berth_plan_id berth_plan_id,@revision_id revision_id;
     END TRY
     BEGIN CATCH
         -- 不吞掉异常，也不让调用者继续提交半完成业务。外层事务一并回滚。

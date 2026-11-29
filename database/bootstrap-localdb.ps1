@@ -1,7 +1,7 @@
 # PortQueue LocalDB bootstrap script
 #
 # Prepares (localdb)\PortQueueDev and restores PortQueue only when it is missing.
-# Existing databases keep their schema/data; only missing reference rows are inserted.
+# Existing or safely attached databases keep their schema/data; verification is read-only.
 # This is environment preparation, not an automatic business-schema upgrade.
 # Run from the repository root:
 #   powershell -ExecutionPolicy Bypass -File .\database\bootstrap-localdb.ps1
@@ -98,7 +98,7 @@ if ($databaseState -eq 'MISSING') {
         $attachQuery = "CREATE DATABASE [$DatabaseName] ON (FILENAME = N'$dataLiteral'), (FILENAME = N'$logLiteral') FOR ATTACH;"
         Invoke-Checked $sqlCmd @('-C', '-S', "(localdb)\$InstanceName", '-E', '-d', 'master', '-b', '-Q', $attachQuery) "Attaching existing database files"
     } else {
-        Write-Host "Database $DatabaseName is missing and no old files were found; restoring scripts 00 through 05 and 09."
+        Write-Host "Database $DatabaseName is missing and no old files were found; deploying the current schema, procedures, references and permissions."
         $scripts = @(
             '00_create_database.sql',
             '01_schema.sql',
@@ -107,7 +107,9 @@ if ($databaseState -eq 'MISSING') {
             '16_anchorage_operations.sql',
             '04_procedures.sql',
             '14_appointment_registration.sql',
+            '19_berth_operations.sql',
             '05_seed_reference.sql',
+            '15_yangshan_reference.sql',
             '09_permissions.sql'
         )
 
@@ -121,14 +123,8 @@ if ($databaseState -eq 'MISSING') {
     Write-Host "Database $DatabaseName already exists; preserving data and skipping schema restore."
 }
 
-# Insert missing reference rows after a new restore, safe attach or existing-database check.
-# Never overwrite stored procedures or load demo facts as a side effect of starting the environment.
-$portScenePath = Join-Path $PSScriptRoot '15_yangshan_reference.sql'
-Invoke-Checked $sqlCmd @('-C', '-S', "(localdb)\$InstanceName", '-E', '-d', 'master', '-b', '-f', '65001', '-i', $portScenePath) "Applying known home-port reference update"
-
-$seedPath = Join-Path $PSScriptRoot '05_seed_reference.sql'
-Invoke-Checked $sqlCmd @('-C', '-S', "(localdb)\$InstanceName", '-E', '-d', 'master', '-b', '-f', '65001', '-i', $seedPath) "Running 05_seed_reference.sql"
-
+# Existing/attached databases require the explicit upgrades documented in README.md.
+# Starting the environment must not migrate references, rewrite procedures or rename business numbers.
 $verificationQuery = @"
 SET NOCOUNT ON;
 DECLARE @table_count int = (SELECT COUNT(*) FROM sys.tables WHERE schema_id = SCHEMA_ID(N'dbo') AND is_ms_shipped = 0);
@@ -136,8 +132,15 @@ DECLARE @view_count int = (SELECT COUNT(*) FROM sys.views WHERE schema_id = SCHE
 DECLARE @procedure_count int = (SELECT COUNT(*) FROM sys.procedures WHERE schema_id = SCHEMA_ID(N'dbo') AND is_ms_shipped = 0);
 DECLARE @trigger_count int = (SELECT COUNT(*) FROM sys.triggers WHERE parent_class = 1 AND is_ms_shipped = 0);
 DECLARE @index_count int = (SELECT COUNT(*) FROM sys.indexes i JOIN sys.tables t ON t.object_id=i.object_id WHERE t.schema_id=SCHEMA_ID(N'dbo') AND t.is_ms_shipped=0 AND i.index_id>0);
-IF @table_count <> 21 OR @view_count <> 3 OR @procedure_count NOT IN (8,9) OR @trigger_count <> 8
+IF @table_count <> 21 OR @view_count <> 3 OR @procedure_count NOT IN (8,9,11) OR @trigger_count <> 8
     THROW 53001, 'PortQueue objects are incomplete. See database/README.md for explicit upgrades.', 1;
+IF EXISTS(SELECT 1 FROM (VALUES(N'usp_review_appointment'),(N'usp_adjust_queue'),(N'usp_create_berth_plan_revision'),
+    (N'usp_confirm_berth_plan'),(N'usp_record_anchorage_event'),(N'usp_record_port_entry'),
+    (N'usp_record_berth_event'),(N'usp_save_appointment')) p(name) WHERE OBJECT_ID(N'dbo.'+p.name,N'P') IS NULL)
+    OR (@procedure_count>=9 AND OBJECT_ID(N'dbo.usp_set_anchorage_estimate',N'P') IS NULL)
+    OR (@procedure_count=11 AND (OBJECT_ID(N'dbo.usp_operate_berth_plan',N'P') IS NULL OR OBJECT_ID(N'dbo.usp_get_berth_request',N'P') IS NULL))
+    THROW 53001, 'Expected PortQueue procedures are missing. See database/README.md for explicit upgrades.', 1;
+IF @procedure_count<11 PRINT 'Existing database preserved. Apply the explicit stage 5 upgrade before using berth writes.';
 SELECT DB_NAME() AS current_database, @table_count AS table_count, @view_count AS view_count, @procedure_count AS procedure_count, @trigger_count AS trigger_count, @index_count AS index_count;
 SELECT 'role' AS reference_table, COUNT(*) AS row_count FROM dbo.role
 UNION ALL SELECT 'dictionary_item', COUNT(*) FROM dbo.dictionary_item

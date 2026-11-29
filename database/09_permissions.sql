@@ -21,8 +21,11 @@ GRANT SELECT ON dbo.v_anchorage_queue TO portqueue_app;
 GRANT SELECT ON dbo.v_current_berth_plan TO portqueue_app;
 GRANT EXECUTE ON dbo.usp_review_appointment TO portqueue_app;
 GRANT EXECUTE ON dbo.usp_adjust_queue TO portqueue_app;
-GRANT EXECUTE ON dbo.usp_create_berth_plan_revision TO portqueue_app;
-GRANT EXECUTE ON dbo.usp_confirm_berth_plan TO portqueue_app;
+-- 旧签名不携带并发基准，仅供所有者导入历史种子；应用不得绕过新版入口。
+REVOKE EXECUTE ON dbo.usp_create_berth_plan_revision FROM portqueue_app;
+REVOKE EXECUTE ON dbo.usp_confirm_berth_plan FROM portqueue_app;
+GRANT EXECUTE ON dbo.usp_operate_berth_plan TO portqueue_app;
+GRANT EXECUTE ON dbo.usp_get_berth_request TO portqueue_app;
 GRANT EXECUTE ON dbo.usp_record_anchorage_event TO portqueue_app;
 GRANT EXECUTE ON dbo.usp_record_port_entry TO portqueue_app;
 GRANT EXECUTE ON dbo.usp_record_berth_event TO portqueue_app;
@@ -60,6 +63,7 @@ GRANT SELECT ON dbo.berth(berth_id,terminal_id) TO portqueue_app;
 -- 4阶段历史停留：读取离锚前最后确认版本，不能只依赖当前版本视图。
 GRANT SELECT ON dbo.berth(berth_name) TO portqueue_app;
 GRANT SELECT ON dbo.berth_plan(berth_plan_id,appointment_id,plan_status_code) TO portqueue_app;
+GRANT SELECT ON dbo.berth_plan(cancelled_at,cancel_reason) TO portqueue_app;
 GRANT SELECT ON dbo.berth_plan_revision(berth_plan_id,revision_id,version_no,berth_id,
     planned_berthing_at,planned_unberthing_at,confirmed_at,is_current) TO portqueue_app;
 -- 5A：资源时间轴及版本详情；仅追加查询实际需要的列，保留禁止直接写表。

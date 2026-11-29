@@ -51,6 +51,8 @@ public class BerthVisitSummary
 
 public sealed class BerthVisitDetail : BerthVisitSummary
 {
+    public DateTimeOffset? CancelledAt { get; init; }
+    public string? CancelReason { get; init; }
     public DateTimeOffset? SubmittedAt { get; init; }
     public DateTimeOffset? ReviewedAt { get; init; }
     public string? ReviewerName { get; init; }
