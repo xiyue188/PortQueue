@@ -10,13 +10,18 @@ import { formatDate } from '../utils/appointmentPresentation'
 const props = defineProps<{ schedule: BerthSchedule; selectedId: string; active:boolean; canArrange:boolean }>()
 const emit = defineEmits<{ select: [id: string]; propose:[revision:BerthRevision,proposal:BerthProposal] }>()
 const scroll = ref<HTMLElement>(), mode = ref<'chart'|'list'>('chart')
-const scrollLeft = ref(0), hourWidth = ref(144), viewportHeight = ref(360)
+const scrollLeft = ref(0), scale = ref(48), viewportHeight = ref(360), viewportWidth = ref(700)
 const trackPages = ref<Record<string,number>>({})
 const drag=useBerthDrag(scroll,()=>props.schedule,()=>props.active&&props.canArrange,(revision,proposal)=>emit('propose',revision,proposal),()=>hourWidth.value)
 const {preview}=drag
 const start = computed(() => Date.parse(props.schedule.from)), end = computed(() => Date.parse(props.schedule.to))
 const hours = computed(() => (end.value-start.value)/3600_000)
-const ticks = computed(() => Array.from({length:hours.value},(_,i) => {
+// 默认用于浏览；整段总览按可见宽度适配，精细模式只在需要调整时启用。
+const hourWidth = computed(()=>scale.value || Math.max(1,(viewportWidth.value-142)/hours.value))
+watch(hourWidth,()=>drag.cancel())
+const tickStep = computed(()=>hourWidth.value<28?4:hourWidth.value<44?2:1)
+const ticks = computed(() => Array.from({length:Math.ceil(hours.value/tickStep.value)},(_,index) => {
+  const i=index*tickStep.value
   const value = new Date(start.value+i*3600_000).toISOString()
   return {offset:i, text:berthTime(value),day:i % 24 === 0 ? berthDay(value) : ''}
 }))
@@ -58,12 +63,13 @@ watch([()=>props.selectedId,tracksPerPage],([id])=>{
 async function zoom(value:number){
   drag.cancel()
   const hour=(scroll.value?.scrollLeft??0)/hourWidth.value
-  hourWidth.value=value
+  scale.value=value
   await nextTick()
-  if(scroll.value)scroll.value.scrollLeft=hour*value
+  if(scroll.value)scroll.value.scrollLeft=hour*hourWidth.value
 }
+function moveWindow(direction:number){if(scroll.value)scroll.value.scrollLeft+=direction*Math.max(1,scroll.value.clientWidth-142)*.85}
 let sizeObserver:ResizeObserver|undefined
-onMounted(()=>{if(scroll.value){sizeObserver=new ResizeObserver(()=>{viewportHeight.value=scroll.value?.clientHeight??360});sizeObserver.observe(scroll.value)}})
+onMounted(()=>{if(scroll.value){sizeObserver=new ResizeObserver(()=>{viewportHeight.value=scroll.value?.clientHeight??360;viewportWidth.value=scroll.value?.clientWidth??700});sizeObserver.observe(scroll.value)}})
 onScopeDispose(()=>sizeObserver?.disconnect())
 // 时钟线随当前时刻移动；它不意味着重新读取排期，也不会推进计划状态。
 const now=ref(Date.now())
@@ -81,7 +87,7 @@ defineExpose({ current, interacting:drag.interacting })
 <template>
   <section class="bp-schedule glass-panel" aria-label="泊位资源排期">
     <header class="bp-panel-toolbar"><h3>资源时间轴</h3><div class="bp-segment" role="group" aria-label="排期视图"><button :aria-pressed="mode === 'chart'" @click="mode = 'chart'">时间轴</button><button :aria-pressed="mode === 'list'" @click="mode = 'list'">明细</button></div></header>
-    <div class="bp-legend"><span><i class="confirmed"></i>已确认</span><span><i class="executing"></i>执行中</span><span><i class="candidate"></i>待确认</span><span><i class="completed"></i>已完成</span><label class="bp-scale">时间比例 <select aria-label="时间轴比例" :value="hourWidth" @change="zoom(Number(($event.target as HTMLSelectElement).value))"><option :value="96">紧凑</option><option :value="144">标准</option><option :value="240">放大</option></select></label></div>
+    <div class="bp-legend"><span><i class="confirmed"></i>已确认</span><span><i class="executing"></i>执行中</span><span><i class="candidate"></i>待确认</span><span><i class="completed"></i>已完成</span><label class="bp-scale">时间比例 <select aria-label="时间轴比例" :value="scale" @change="zoom(Number(($event.target as HTMLSelectElement).value))"><option :value="0">整段总览</option><option :value="48">标准</option><option :value="96">精细</option></select></label></div>
     <div v-show="mode === 'chart'" ref="scroll" class="bp-axis-scroll" tabindex="0" aria-label="泊位时间轴，可横向滚动" @scroll.passive="scrollLeft = scroll?.scrollLeft ?? 0">
       <div class="bp-axis" :style="{width:`${142+hours*hourWidth}px`,'--bp-hour-width':`${hourWidth}px`}">
         <div class="bp-ruler"><div class="bp-corner">泊位 / 时间</div><div class="bp-ticks"><span v-for="tick in ticks" :key="tick.offset" :class="{midnight:tick.day}" :style="{left:`${tick.offset*hourWidth}px`}"><small v-if="tick.day">{{ tick.day }}</small>{{ tick.text }}</span><time v-if="nowOffset >= 0 && nowOffset < hours*hourWidth" class="bp-now-label" :style="{left:`${nowOffset}px`}">当前 {{ berthTime(new Date(now).toISOString()) }}</time></div></div>
@@ -103,6 +109,6 @@ defineExpose({ current, interacting:drag.interacting })
     <div v-show="mode === 'list'" class="bp-schedule-list">
       <section v-for="row in rows" :key="row.resource.berthId"><h4>{{ row.resource.name }}</h4><button v-for="{revision:r} in row.allPlans" :key="r.revisionId" :aria-pressed="selectedId === r.appointmentId" @click="emit('select',r.appointmentId)"><strong>{{ r.shipName }}</strong><span>{{ formatDate(r.plannedBerthingAt) }} → {{ formatDate(r.plannedUnberthingAt) }}</span><span>{{ revisionLabel(r) }} · V{{ r.versionNo }}</span></button><button v-for="o in row.occupancies" :key="o.executedRevisionId" @click="emit('select',o.appointmentId)">{{ o.shipName }} · 实际 {{ formatDate(o.actualBerthingAt) }} → {{ o.actualUnberthingAt ? formatDate(o.actualUnberthingAt) : '未离泊' }}</button><p v-if="!row.plans.length && !row.occupancies.length">该时段暂无安排</p></section>
     </div>
-    <footer class="bp-axis-footer"><span aria-live="polite">{{ preview ? (preview.issue || (preview.valid ? '松手查看调整 · Esc 取消' : '请选择开放泊位内的落点')) : `${rows.length} 个泊位 · ${hours} 小时` }}</span><button class="bp-quiet" @click="current">定位当前时刻 <PortIcon name="clock" :size="16"/></button></footer>
+    <footer class="bp-axis-footer"><span aria-live="polite">{{ preview ? (preview.issue || (preview.valid ? '松手查看调整 · Esc 取消' : '请选择开放泊位内的落点')) : `${rows.length} 个泊位 · ${hours} 小时` }}</span><div class="bp-time-navigation"><button class="bp-quiet" aria-label="上一时段" :disabled="scrollLeft<=0" @click="moveWindow(-1)">‹</button><button class="bp-quiet" @click="current">当前时刻 <PortIcon name="clock" :size="16"/></button><button class="bp-quiet" aria-label="下一时段" :disabled="scrollLeft>=142+hours*hourWidth-viewportWidth-1" @click="moveWindow(1)">›</button></div></footer>
   </section>
 </template>

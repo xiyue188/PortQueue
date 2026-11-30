@@ -260,3 +260,7 @@
 .bp-track-pages button{border:1px solid #b2cfe2;border-radius:5px;background:#eff8fd;padding:0 7px;font-size:19px;line-height:23px}
 .bp-track-pages span{font-size:12px}
 @media(max-height:820px) and (min-width:1051px){.bp-detail-scene{display:none}.bp-detail-body{gap:10px}.bp-facts{gap:10px}.bp-arrangement strong{font-size:21px}.bp-identity h2{font-size:21px}.bp-reference{font-size:12px}}
+
+.bp-time-navigation{display:flex;align-items:center;gap:3px}.bp-time-navigation>button:first-child,.bp-time-navigation>button:last-child{font-size:23px;padding:1px 9px}
+
+.bp-no-arrangement{position:absolute;top:50%;left:18px;transform:translateY(-50%);margin:0}

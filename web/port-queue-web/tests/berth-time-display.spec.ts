@@ -17,9 +17,9 @@ test('计划时刻提示与数据库业务状态分开',()=>{
 
 test('桌面内嵌时间块、横向缩放和资源一屏展示',async({page})=>{
   const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message))
-  await loginAnchorage(page,'pq.dispatcher');await page.goto('/#plans')
+  await loginAnchorage(page,'pq.dispatcher');await page.goto('/#plans');await page.getByLabel('排期日期',{exact:true}).fill('2026-11-29');await expect(page.locator('.bp-plan-bar').first()).toBeVisible()
   await expect(page.locator('.bp-resource-row')).toHaveCount(3)
-  await mkdir('../../artifacts/stage6a',{recursive:true})
+  await mkdir('../../artifacts/stage6a-refine',{recursive:true})
   for(const [width,height] of [[1366,768],[1440,900],[1920,1080]]){
     await page.setViewportSize({width:width!,height:height!})
     await expect.poll(()=>page.locator('.bp-axis-scroll').evaluate(el=>el.scrollHeight-el.clientHeight)).toBeLessThanOrEqual(1)
@@ -29,20 +29,25 @@ test('桌面内嵌时间块、横向缩放和资源一屏展示',async({page})=>
     expect(caption!.y).toBeGreaterThanOrEqual(outer!.y)
     expect(caption!.y+caption!.height).toBeLessThanOrEqual(outer!.y+outer!.height)
     await expect(page.locator('.bp-plan-bar.compact')).toHaveCount(0)
-    await page.screenshot({path:`../../artifacts/stage6a/berth-${width}.png`})
+    await page.screenshot({path:`../../artifacts/stage6a-refine/berth-${width}.png`})
   }
   const bar=page.locator('.bp-plan-bar').first(),label=await bar.getAttribute('aria-label')
-  await page.getByLabel('时间轴比例',{exact:true}).selectOption('96')
+  await page.getByLabel('时间轴比例',{exact:true}).selectOption('48')
   const small=await bar.evaluate(el=>parseFloat((el as HTMLElement).style.width))
-  await page.getByLabel('时间轴比例',{exact:true}).selectOption('240')
+  await page.locator('.bp-axis-scroll').evaluate(el=>{el.scrollLeft=0})
+  await page.getByRole('button',{name:'下一时段',exact:true}).click()
+  expect(await page.locator('.bp-axis-scroll').evaluate(el=>el.scrollLeft)).toBeGreaterThan(0)
+  await page.getByLabel('时间轴比例',{exact:true}).selectOption('96')
   const big=await bar.evaluate(el=>parseFloat((el as HTMLElement).style.width))
-  expect(big/small).toBeCloseTo(2.5);expect(await bar.getAttribute('aria-label')).toBe(label)
+  expect(big/small).toBeCloseTo(2);expect(await bar.getAttribute('aria-label')).toBe(label)
+  await page.getByLabel('时间轴比例',{exact:true}).selectOption('0')
+  await expect.poll(()=>page.locator('.bp-axis-scroll').evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1)
   expect(errors).toEqual([])
 })
 
 test('时钟经过窗口仅显示待登记，轮询在办理时暂停',async({page})=>{
   await page.clock.install()
-  await loginAnchorage(page,'pq.dispatcher');await page.goto('/#plans')
+  await loginAnchorage(page,'pq.dispatcher');await page.goto('/#plans');await page.getByLabel('排期日期',{exact:true}).fill('2026-11-29');await expect(page.locator('.bp-plan-bar').first()).toBeVisible()
   const confirmed=page.locator('.bp-plan-bar[data-status="CONFIRMED"]:not(.candidate)').first()
   await expect(confirmed).toBeVisible();await confirmed.scrollIntoViewIfNeeded();await confirmed.locator('.bp-plan-caption').click()
   await expect(page.locator('.bp-state')).toHaveText('已确认')
@@ -65,7 +70,7 @@ test('时钟经过窗口仅显示待登记，轮询在办理时暂停',async({pa
 
 test('重叠安排可全部翻阅，缩放后拖动仍按15分钟吸附且可取消',async({page})=>{
   await page.setViewportSize({width:1366,height:768})
-  await loginAnchorage(page,'pq.dispatcher');await page.goto('/#plans')
+  await loginAnchorage(page,'pq.dispatcher');await page.goto('/#plans');await page.getByLabel('排期日期',{exact:true}).fill('2026-11-29');await expect(page.locator('.bp-plan-bar').first()).toBeVisible()
   await expect(page.locator('.bp-resource-row')).toHaveCount(3)
   // 逐资源翻阅当前真实查询的全部轨道，比较明细视图的版本集合。
   const ids=new Set<string>()
@@ -90,7 +95,7 @@ test('重叠安排可全部翻阅，缩放后拖动仍按15分钟吸附且可取
   const revisionId=await page.locator('.bp-plan-bar.movable').evaluateAll(nodes=>nodes.find(n=>parseFloat((n as HTMLElement).style.left)>0)?.getAttribute('data-revision-id'))
   expect(revisionId).toBeTruthy()
   const bar=page.locator(`.bp-plan-bar[data-revision-id="${revisionId}"]`)
-  for(const scale of [96,144,240]){
+  for(const scale of [48,96]){
     await page.getByLabel('时间轴比例',{exact:true}).selectOption(String(scale))
     await bar.scrollIntoViewIfNeeded()
     const host=await page.locator('.bp-axis-scroll').boundingBox(),box=await bar.boundingBox()
