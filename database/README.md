@@ -10,7 +10,7 @@
 6. `04_procedures.sql`：创建预约审核、队列调序、计划版本、计划确认、锚地事件、实际进港和靠离泊过程。
 7. `14_appointment_registration.sql`：创建登记、草稿编辑、提交、驳回更正重申及受控申报历史查询（增量文件，须先于权限脚本）。
 8. `19_berth_operations.sql`：创建泊位草稿、确认、调整/延期/取消事务及原请求核对过程；必须在04之后、09之前执行。
-9. `22_appointment_lifecycle.sql`：创建关联影响查询、预约撤销与条件变更事务、只读操作回执；先于09授权。
+9. `22_appointment_lifecycle.sql`：创建关联影响查询、预约撤销与条件变更事务、只读操作回执；随后执行 `23_port_operations.sql` 创建实际作业查询、登记、更正与回执，均先于09授权。
 10. `05_seed_reference.sql`：写入可重复执行的角色、字典和参考设施；不重新启用已停用字典项。
 11. `15_yangshan_reference.sql`：新库确认主港资料；已有旧场景库使用文末单独升级顺序。
 12. `09_permissions.sql`：创建应用最小权限角色和无登录验证用户。
@@ -23,15 +23,15 @@
 
 `01_schema.sql` 是空数据库的一次性建表脚本。对已经存在业务表的 `PortQueue` 再次执行时，脚本会在第一张表之前给出一条明确提示并停止，不会重复建表。已有数据库的对象更新请执行下方“当前已有库增量部署”中的增量脚本；查看当前结构请执行 `06_smoke_tests.sql`，不要把 `01_schema.sql` 当作日常启动或升级命令。
 
-如果不确定本机 LocalDB 实例是否存在，优先执行仓库内的 `bootstrap-localdb.ps1`。它会检查并启动 `PortQueueDev`，只有数据库及旧 MDF/LDF 都不存在时才按上述依赖部署结构、14/16/19/22过程、05/15参考资料和09权限。已有库或安全挂接的旧库只检查，不自动迁移资料、改号或更新过程；兼容识别8、9、11、12和15个过程，并提示旧库显式升级。完整当前验收要求15个过程，不能把引导脚本兼容旧库等同于最新业务已部署。
+如果不确定本机 LocalDB 实例是否存在，优先执行仓库内的 `bootstrap-localdb.ps1`。它会检查并启动 `PortQueueDev`，只有数据库及旧 MDF/LDF 都不存在时才按上述依赖部署结构、14/16/19/22/23过程、05/15参考资料和09权限。已有库或安全挂接的旧库只检查，不自动迁移资料、改号或更新过程；兼容识别8、9、11、12、15和20个过程，并提示旧库显式升级。完整当前验收要求20个过程，不能把引导脚本兼容旧库等同于最新业务已部署。
 
 ## 当前已有库增量部署
 
-已有第四阶段库按 **14 → 04 → 19 → 22 → 09 → 20** 显式升级，再更新并重启API。14和04使用`CREATE OR ALTER`，19创建或更新泊位事务与请求核对过程，09调整最小授权；不会重建关系、清空记录或重新装载场景。更早的库须先补齐16增量列和主港参考资料。当前对象基线为21表、3视图、15过程、8表级触发器、2个内联表值函数。
+已有第四阶段库按 **14 → 04 → 19 → 22 → 23 → 09 → 20** 显式升级，再更新并重启API。14和04使用`CREATE OR ALTER`，19创建或更新泊位事务与请求核对过程，09调整最小授权；不会重建关系、清空记录或重新装载场景。更早的库须先补齐16增量列和主港参考资料。当前对象基线为21表、3视图、20过程、8表级触发器、3个内联表值函数。
 
 ```powershell
 $sqlcmd = 'C:\Program Files\Microsoft SQL Server\Client SDK\ODBC\170\Tools\Binn\SQLCMD.EXE'
-foreach ($file in @('14_appointment_registration.sql','04_procedures.sql','19_berth_operations.sql','22_appointment_lifecycle.sql','09_permissions.sql','20_business_numbers.sql','06_smoke_tests.sql')) {
+foreach ($file in @('14_appointment_registration.sql','04_procedures.sql','19_berth_operations.sql','22_appointment_lifecycle.sql','23_port_operations.sql','09_permissions.sql','20_business_numbers.sql','06_smoke_tests.sql')) {
     & $sqlcmd -S '(localdb)\PortQueueDev' -E -C -b -f 65001 -i (Join-Path 'database' $file)
     if ($LASTEXITCODE -ne 0) { throw "Database upgrade failed: $file" }
 }
@@ -50,6 +50,16 @@ foreach ($file in @('14_appointment_registration.sql','04_procedures.sql','19_be
 3D1在同一次到访中更正被驳回申报并返回待审核，保留船舶、预约和到访编号；两份修改前后快照与重新提交一起提交。历史内容经 `usp_get_appointment_resubmissions` 按预约读取，HTTP要求登录，不扩大原始审计表权限。当前审核字段清空，下一次审核必须匹配最新申报版本。网络中断只读核对原请求，不能用当前“待审核”状态推断某次请求成功。
 
 ## 本地连接示例
+
+### 第六阶段实际作业升级与事实时间语义
+
+已有第五阶段库先执行 `04_procedures.sql`、`23_port_operations.sql`、`09_permissions.sql`，再执行 `06_smoke_tests.sql` 并重启API。04保留历史种子入口的原调用签名，追加可选参数关闭内部结果集；23受控入口在全部校验、审计及外层提交后才返回回执。09撤销应用对旧进港/靠离泊入口的EXECUTE，应用只可调用新入口，仍禁止所有直接表写入。内部快照与全链验证过程不授予应用EXECUTE。
+
+23创建一个专用内联查询函数、三个对应用开放的过程（待办/详情/资源查询、事实命令、原请求核对）和两个内部过程（快照、事实校验）。查询用参数化字面搜索、全量计数和分页；完成、撤销、重审但存在事实的到访仍可追溯。已靠泊的计划/实际比较使用原执行版本，资源区的预计离泊保留最新安排；实际占用只由靠离泊事件决定。
+
+旧 `CK_port_event_created_before_event` 将实际事件时间约束为不晚于原录入时间，不适用于记录本身误录后的正式更正。23幂等移除这一CHECK，01新库同步移除；不修改已有数据、`created_at` 或审计。未来时间限制由普通登记和受控更正事务按服务器当前UTC时钟重新验证，应用不能直接UPDATE绕过。更正只能改变 `event_time`，保持事件身份、类型、原记录人、原录入时间、分类关联和实际执行版本，另追加原值、新值、原因、操作者及更正时间。更正允许晚于原录入时间，但不能在未来或破坏审批、前后事实、执行版本、同船相邻到访、泊位实际占用及锚地任意历史时段容量。
+
+所有6B/6C写入共享既有调度事务锁，快照同时覆盖预约审批、计划状态和全部版本、锚泊、实际事件及更正审计。请求键与内容摘要按账号保存于追加审计；重复同内容返回原回执，异内容拒绝。回执为只读查询，并等待在途事务结束，不用未提交的404判断写入失败。登记备注可空，更正原因必填。ADMIN / DISPATCHER / RECORDER可登记与更正，REVIEWER只读。
 
 ```powershell
 $sqlcmd = 'C:\Program Files\Microsoft SQL Server\Client SDK\ODBC\170\Tools\Binn\SQLCMD.EXE'
@@ -71,13 +81,13 @@ $sqlcmd = 'C:\Program Files\Microsoft SQL Server\Client SDK\ODBC\170\Tools\Binn\
 
 ## 验证脚本
 
-`06_smoke_tests.sql` 检查 21 张表、3 个视图、11 个业务过程、8 个表级业务触发器、过滤唯一索引、业务表索引和参考种子数据；参考数据包括港口、码头、锚地、泊位及泊位船型关系。`07_business_smoke_test.sql` 回滚式贯通审核、锚地事件、计划确认、实际进港、靠泊和离泊；`08_constraint_smoke_tests.sql` 回滚式验证错误字典类型被拒绝。
+`06_smoke_tests.sql` 检查 21 张表、3 个视图、20 个业务过程、8 个表级业务触发器、过滤唯一索引、业务表索引和参考种子数据；参考数据包括港口、码头、锚地、泊位及泊位船型关系。`07_business_smoke_test.sql` 回滚式贯通审核、锚地事件、计划确认、实际进港、靠泊和离泊；`08_constraint_smoke_tests.sql` 回滚式验证错误字典类型被拒绝。
 
 SQL 文件按 UTF-8 保存。通过 Windows ODBC 版 `sqlcmd` 执行含中文脚本时必须显式指定 `-f 65001`；否则可能把中文解析为错误字节并报字符串未闭合等误导性错误。当前参考设施与场景使用中文业务名称；不要通过改中文内容来绕过客户端编码配置。
 
 连接成功后，SQL Server 扩展的对象树可以直接展开 `PortQueue` 查看这些对象；对象树不显示行数据，行数据通过 `SELECT` 查询或 `06_smoke_tests.sql` 结果查看。
 
-以下阶段记录保留各批次当时的对象数与改动背景；执行当前仓库的09权限脚本前必须先部署19，当前升级入口统一使用上方“当前已有库增量部署”，不直接照抄历史批次顺序。
+以下阶段记录保留各批次当时的对象数与改动背景；执行当前仓库的09权限脚本前必须先部署19、22、23，当前升级入口统一使用上方“当前已有库增量部署”，不直接照抄历史批次顺序。
 
 ## 阶段 1 已有数据库升级
 
@@ -85,7 +95,7 @@ SQL 文件按 UTF-8 保存。通过 Windows ODBC 版 `sqlcmd` 执行含中文脚
 
 ```powershell
 $sqlcmd = 'C:\Program Files\Microsoft SQL Server\Client SDK\ODBC\170\Tools\Binn\SQLCMD.EXE'
-foreach ($file in @('03_triggers.sql','16_anchorage_operations.sql','04_procedures.sql','14_appointment_registration.sql','19_berth_operations.sql','22_appointment_lifecycle.sql','15_yangshan_reference.sql','05_seed_reference.sql','09_permissions.sql')) {
+foreach ($file in @('03_triggers.sql','16_anchorage_operations.sql','04_procedures.sql','14_appointment_registration.sql','19_berth_operations.sql','22_appointment_lifecycle.sql','23_port_operations.sql','15_yangshan_reference.sql','05_seed_reference.sql','09_permissions.sql')) {
     & $sqlcmd -S '(localdb)\PortQueueDev' -E -C -b -f 65001 -i (Join-Path 'database' $file)
     if ($LASTEXITCODE -ne 0) { throw "Database deployment failed: $file" }
 }

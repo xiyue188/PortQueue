@@ -534,7 +534,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_record_port_entry
     @appointment_id bigint,
     @event_time datetime2(0),
     @operator_id bigint,
-    @remark nvarchar(500)=NULL
+    @remark nvarchar(500)=NULL,
+    @return_result bit=1
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -574,7 +575,7 @@ BEGIN
         UPDATE dbo.port_call SET call_status_code='IN_PROGRESS' WHERE port_call_id=@call_id;
         INSERT dbo.audit_log(table_name,record_id,operation_type,old_data_json,new_data_json,operator_id)
         VALUES ('port_call',CONVERT(varchar(100),@call_id),'UPDATE',@before,(SELECT * FROM dbo.port_call WHERE port_call_id=@call_id FOR JSON PATH, INCLUDE_NULL_VALUES, WITHOUT_ARRAY_WRAPPER),@operator_id);
-        SELECT @event_id event_id,@appointment_id appointment_id;
+        IF @return_result=1 SELECT @event_id event_id,@appointment_id appointment_id;
 
         COMMIT TRANSACTION;
     END TRY
@@ -593,7 +594,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_record_berth_event
     @event_time datetime2(0),
     @executed_revision_id bigint,
     @operator_id bigint,
-    @remark nvarchar(500)=NULL
+    @remark nvarchar(500)=NULL,
+    @return_result bit=1
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -666,7 +668,7 @@ BEGIN
             INSERT dbo.audit_log(table_name,record_id,operation_type,old_data_json,new_data_json,operator_id)
         VALUES ('port_call',CONVERT(varchar(100),@call_id),'UPDATE',@before,(SELECT * FROM dbo.port_call WHERE port_call_id=@call_id FOR JSON PATH, INCLUDE_NULL_VALUES, WITHOUT_ARRAY_WRAPPER),@operator_id);
         END;
-        SELECT @event_id event_id,@executed_revision_id executed_revision_id;
+        IF @return_result=1 SELECT @event_id event_id,@executed_revision_id executed_revision_id;
 
         COMMIT TRANSACTION;
     END TRY

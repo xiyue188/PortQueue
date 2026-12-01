@@ -31,6 +31,7 @@ public static class DependencyInjection
         services.AddScoped<PortQueue.Application.Anchorages.IAnchorageOperations, PortQueue.Infrastructure.Anchorages.SqlAnchorageOperations>();
         services.AddScoped<PortQueue.Application.Berths.IBerthQueries, PortQueue.Infrastructure.Berths.SqlBerthQueries>();
         services.AddScoped<PortQueue.Application.Berths.IBerthOperations, PortQueue.Infrastructure.Berths.SqlBerthOperations>();
+        services.AddScoped<PortQueue.Application.Operations.IPortOperations, PortQueue.Infrastructure.Operations.SqlPortOperations>();
         return services;
     }
 }

@@ -288,7 +288,6 @@ CREATE TABLE dbo.port_event
     recorded_by bigint NULL,
     remark nvarchar(500) NULL,
     created_at datetime2(0) NOT NULL CONSTRAINT DF_port_event_created_at DEFAULT (SYSUTCDATETIME()),
-    CONSTRAINT CK_port_event_created_before_event CHECK (event_time <= created_at),
     CONSTRAINT FK_port_event_recorder FOREIGN KEY (recorded_by) REFERENCES dbo.user_account(user_id)
 );
 

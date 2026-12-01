@@ -27,8 +27,11 @@ REVOKE EXECUTE ON dbo.usp_confirm_berth_plan FROM portqueue_app;
 GRANT EXECUTE ON dbo.usp_operate_berth_plan TO portqueue_app;
 GRANT EXECUTE ON dbo.usp_get_berth_request TO portqueue_app;
 GRANT EXECUTE ON dbo.usp_record_anchorage_event TO portqueue_app;
-GRANT EXECUTE ON dbo.usp_record_port_entry TO portqueue_app;
-GRANT EXECUTE ON dbo.usp_record_berth_event TO portqueue_app;
+REVOKE EXECUTE ON dbo.usp_record_port_entry FROM portqueue_app;
+REVOKE EXECUTE ON dbo.usp_record_berth_event FROM portqueue_app;
+GRANT EXECUTE ON dbo.usp_query_operations TO portqueue_app;
+GRANT EXECUTE ON dbo.usp_operate_port_event TO portqueue_app;
+GRANT EXECUTE ON dbo.usp_get_operation_receipt TO portqueue_app;
 
 -- 阶段 2 所需的预约查询：明确列授权，不向应用开放明文密码或任意全库查询。
 GRANT SELECT ON dbo.arrival_appointment(appointment_id,appointment_no,port_call_id,requested_arrival_at,
