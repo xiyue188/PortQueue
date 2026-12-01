@@ -242,7 +242,7 @@
 .bp-timing-note{display:flex;align-items:flex-start;gap:8px;font-size:13px;line-height:1.65;color:#715531;background:#f6eddf;padding:10px 12px;border-radius:7px}
 .bp-timing-note svg{flex:none;margin-top:3px}
 
-/* 当前资源在一屏内等分。超量重叠走显式轨道分页，保留全部数据及横向时间浏览。 */
+/* 当前资源在一屏内等分。超量重叠通过完整安排清单定位，保留全部数据及横向时间浏览。 */
 .bp-axis-scroll{overflow-x:auto;overflow-y:hidden}
 .bp-axis{height:100%;min-height:0}
 .bp-resource-row{flex:1 1 0;min-height:0!important}
@@ -256,9 +256,13 @@
 .bp-occupancy button{font-size:11px;padding:0 6px;line-height:17px}
 .bp-scale{display:flex;gap:6px;align-items:center;margin-left:auto;font-size:12px}
 .bp-scale select{border:1px solid #adcadd;border-radius:5px;background:#eef8ff;color:#285978;padding:3px;font:inherit}
-.bp-track-pages{display:flex;align-items:center;gap:8px;font-size:12px}
-.bp-track-pages button{border:1px solid #b2cfe2;border-radius:5px;background:#eff8fd;padding:0 7px;font-size:19px;line-height:23px}
-.bp-track-pages span{font-size:12px}
+.bp-overlap-choice{display:flex;align-items:center;justify-content:space-between;gap:3px;border:1px solid #b2cfe2;border-radius:5px;background:#eff8fd;padding:5px;font-size:12px;line-height:18px;color:#245e88;white-space:nowrap}
+.bp-overlap-options{display:grid;gap:8px}
+.bp-overlap-options>button{display:grid;grid-template-columns:1fr auto;gap:8px;padding:13px;border:1px solid #bed6e7;border-radius:8px;background:#e7f3fc;text-align:left;color:#244f70;font-size:13px}
+.bp-overlap-options>button[aria-pressed=true]{border-color:#1687d6;background:#d5eaff}
+.bp-overlap-options strong{font-size:15px}
+.bp-overlap-options time{grid-column:1/-1;font-size:13px}
+.bp-overlap-options>button:hover{background:#dceffc}
 @media(max-height:820px) and (min-width:1051px){.bp-detail-scene{display:none}.bp-detail-body{gap:10px}.bp-facts{gap:10px}.bp-arrangement strong{font-size:21px}.bp-identity h2{font-size:21px}.bp-reference{font-size:12px}}
 
 .bp-time-navigation{display:flex;align-items:center;gap:3px}.bp-time-navigation>button:first-child,.bp-time-navigation>button:last-child{font-size:23px;padding:1px 9px}

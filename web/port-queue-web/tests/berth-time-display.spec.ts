@@ -72,19 +72,20 @@ test('重叠安排可全部翻阅，缩放后拖动仍按15分钟吸附且可取
   await page.setViewportSize({width:1366,height:768})
   await loginAnchorage(page,'pq.dispatcher');await page.goto('/#plans');await page.getByLabel('排期日期',{exact:true}).fill('2026-11-29');await expect(page.locator('.bp-plan-bar').first()).toBeVisible()
   await expect(page.locator('.bp-resource-row')).toHaveCount(3)
-  // 逐资源翻阅当前真实查询的全部轨道，比较明细视图的版本集合。
+  // 每个重叠资源从完整清单逐项定位，集合必须与明细一致。
   const ids=new Set<string>()
   for(const row of await page.locator('.bp-resource-row').all()){
-    const next=row.getByRole('button',{name:/下一组安排/})
-    const prev=row.getByRole('button',{name:/上一组安排/})
-    while(await prev.count()&&await prev.isEnabled())await prev.click()
-    for(;;){
-      for(const id of await row.locator('.bp-plan-bar').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('data-revision-id')!)))ids.add(id)
-      const fits=await row.evaluate(el=>{const r=el.getBoundingClientRect();return Array.from(el.querySelectorAll('.bp-plan-bar,.bp-occupancy')).every(n=>n.getBoundingClientRect().bottom<=r.bottom+1)})
-      expect(fits).toBeTruthy()
-      if(!await next.count()||await next.isDisabled())break
-      await next.click()
-    }
+    const chooser=row.getByRole('button',{name:/重叠安排/})
+    if(await chooser.count()){
+      await chooser.click()
+      const revisions=await page.locator('.bp-overlap-options>button').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('data-revision-id')!))
+      await page.getByRole('button',{name:'关闭重叠安排'}).click()
+      for(const id of revisions){
+        await chooser.click();await page.locator(`.bp-overlap-options>button[data-revision-id="${id}"]`).click()
+        await expect(row.locator(`.bp-plan-bar[data-revision-id="${id}"]`)).toBeVisible();ids.add(id)
+      }
+    }else for(const id of await row.locator('.bp-plan-bar').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('data-revision-id')!)))ids.add(id)
+    expect(await row.evaluate(el=>{const r=el.getBoundingClientRect();return Array.from(el.querySelectorAll('.bp-plan-bar,.bp-occupancy')).every(n=>n.getBoundingClientRect().bottom<=r.bottom+1)})).toBeTruthy()
   }
   await page.getByRole('button',{name:'明细',exact:true}).click()
   const counts=await page.locator('.bp-schedule-list section>button').count()

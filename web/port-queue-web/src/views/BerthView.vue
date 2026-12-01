@@ -71,7 +71,15 @@ async function afterSaved(id:string,message:string) {
   if(error.value||visitsError.value||detailError.value)feedback.value=`${message}最新页面暂未读取成功，请刷新；无需重复保存。`
 }
 async function changeDay(offset:number) { const value = new Date(`${date.value}T00:00:00+08:00`); value.setTime(value.getTime()+offset*86400_000); date.value = new Date(value.getTime()+8*3600_000).toISOString().slice(0,10); await model.loadSchedule() }
-async function today() { date.value = new Date(Date.now()+8*3600_000).toISOString().slice(0,10); await model.loadSchedule(); await timeline.value?.current() }
+async function today() {
+  if(loading.value)return
+  const before=identity.value
+  const targetDate=new Date(Date.now()+8*3600_000).toISOString().slice(0,10)
+  date.value=targetDate
+  await model.loadSchedule()
+  await nextTick()
+  if(props.active&&before===identity.value&&date.value===targetDate&&!loading.value&&!error.value)await timeline.value?.current()
+}
 function search() { if (composing.value) return; keyword.value = input.value.trim(); page.value = 1; void model.loadVisits() }
 function changeScope(next:'waiting'|'all') { scope.value = next; page.value = 1; void model.loadVisits() }
 function changePage(offset:number) { page.value += offset; void model.loadVisits() }
@@ -97,10 +105,10 @@ defineExpose({refresh,locateAppointment,invalidate})
   <section class="berth-workspace" :hidden="!active" aria-label="泊位计划工作区">
     <div v-if="!identity" class="bp-empty glass-panel"><PortIcon name="berth" :size="32"/><h2>泊位计划</h2><p>请在账号区登录后继续。</p></div>
     <div v-else class="bp-content">
-      <header class="bp-heading"><h2>泊位排期</h2><p v-if="feedback" class="bp-inline-feedback" role="status">{{ feedback }}<button class="icon-button" aria-label="关闭泊位操作结果" @click="feedback='' "><PortIcon name="close" :size="14"/></button></p><div class="bp-date-controls"><button class="icon-button" aria-label="前一天" :disabled="loading" @click="changeDay(-1)"><PortIcon name="left"/></button><input v-model="date" type="date" aria-label="排期日期" required @change="model.loadSchedule"/><button class="icon-button" aria-label="后一天" :disabled="loading" @click="changeDay(1)"><PortIcon name="right"/></button><button class="bp-quiet" @click="today">今天</button></div><div class="bp-segment" role="group" aria-label="时间范围"><button v-for="h in [24,48]" :key="h" :aria-pressed="hours === h" @click="hours = h; model.loadSchedule()">{{ h }}小时</button></div></header>
+      <header class="bp-heading"><h2>泊位排期</h2><p v-if="feedback" class="bp-inline-feedback" role="status">{{ feedback }}<button class="icon-button" aria-label="关闭泊位操作结果" @click="feedback='' "><PortIcon name="close" :size="14"/></button></p><div class="bp-date-controls"><button class="icon-button" aria-label="前一天" :disabled="loading" @click="changeDay(-1)"><PortIcon name="left"/></button><input v-model="date" type="date" aria-label="排期日期" required @change="model.loadSchedule"/><button class="icon-button" aria-label="后一天" :disabled="loading" @click="changeDay(1)"><PortIcon name="right"/></button><button class="bp-quiet" :disabled="loading" @click="today">今天</button></div><div class="bp-segment" role="group" aria-label="时间范围"><button v-for="h in [24,48]" :key="h" :aria-pressed="hours === h" @click="hours = h; model.loadSchedule()">{{ h }}小时</button></div></header>
       <div class="bp-work-grid">
         <div class="bp-chart-host" :aria-busy="loading" :inert="loading || undefined">
-          <BerthTimeline v-if="schedule" ref="timeline" :schedule="schedule" :selected-id="selectedId" :active="active" :can-arrange="canArrange && !operation?.busy && !operation?.opened" @select="model.select" @propose="propose"/>
+          <BerthTimeline v-if="schedule" ref="timeline" :schedule="schedule" :selected-id="selectedId" :active="active" :can-arrange="canArrange && !operation?.busy && !operation?.opened" @select="model.select" @propose="propose" @current="today"/>
           <div v-else class="bp-empty glass-panel"><p v-if="error" role="alert">{{ error }}</p><p v-else>正在读取排期…</p><button v-if="error" class="button" @click="model.loadSchedule">重新读取</button></div>
         </div>
         <aside class="bp-detail glass-panel" :aria-busy="detailLoading">

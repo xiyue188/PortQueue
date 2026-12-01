@@ -8,10 +8,12 @@ import PortIcon from './PortIcon.vue'
 import { berthDay, berthRange, berthTime, revisionLabel, planTimingNotice } from '../utils/berthPresentation'
 import { formatDate } from '../utils/appointmentPresentation'
 const props = defineProps<{ schedule: BerthSchedule; selectedId: string; active:boolean; canArrange:boolean }>()
-const emit = defineEmits<{ select: [id: string]; propose:[revision:BerthRevision,proposal:BerthProposal] }>()
+const emit = defineEmits<{ select: [id: string]; propose:[revision:BerthRevision,proposal:BerthProposal]; current:[] }>()
 const scroll = ref<HTMLElement>(), mode = ref<'chart'|'list'>('chart')
 const scrollLeft = ref(0), scale = ref(48), viewportHeight = ref(360), viewportWidth = ref(700)
 const trackPages = ref<Record<string,number>>({})
+const selectedRevisionId = ref(''), chooser = ref<HTMLDialogElement>(), chooserBerthId = ref('')
+let chooserTrigger: HTMLElement | null = null
 const drag=useBerthDrag(scroll,()=>props.schedule,()=>props.active&&props.canArrange,(revision,proposal)=>emit('propose',revision,proposal),()=>hourWidth.value)
 const {preview}=drag
 const start = computed(() => Date.parse(props.schedule.from)), end = computed(() => Date.parse(props.schedule.to))
@@ -55,9 +57,30 @@ const rows = computed(() => props.schedule.resources.map(resource => {
   return {resource,plans:visiblePlans,allPlans:plans,occupancies,page,pageCount}
 }))
 function changeTrack(berthId:string,page:number){drag.cancel();trackPages.value={...trackPages.value,[berthId]:page}}
-watch([()=>props.selectedId,tracksPerPage],([id])=>{
-  const row=rows.value.find(row=>row.allPlans.some(p=>p.revision.appointmentId===id))
-  const plan=row?.allPlans.find(p=>p.revision.appointmentId===id&&p.revision.isCurrent)
+const chooserRow = computed(()=>rows.value.find(row=>row.resource.berthId===chooserBerthId.value))
+function openChooser(berthId:string){drag.cancel();chooserTrigger=document.activeElement as HTMLElement;chooserBerthId.value=berthId;chooser.value?.showModal()}
+function closeChooser(){chooser.value?.close();chooserBerthId.value='';chooserTrigger?.focus({preventScroll:true})}
+function selectRevision(revision:BerthRevision){selectedRevisionId.value=revision.revisionId;emit('select',revision.appointmentId)}
+async function revealRevision(revision:BerthRevision){
+  const row=rows.value.find(row=>row.resource.berthId===revision.berthId)
+  const plan=row?.allPlans.find(plan=>plan.revision.revisionId===revision.revisionId)
+  if(!row||!plan)return
+  selectRevision(revision)
+  changeTrack(revision.berthId,Math.floor(plan.track/tracksPerPage.value))
+  closeChooser();mode.value='chart'
+  await nextTick()
+  if(scroll.value){
+    scroll.value.scrollLeft=Math.max(0,(Math.max(start.value,Date.parse(revision.plannedBerthingAt))-start.value)/3600_000*hourWidth.value-24)
+    Array.from(scroll.value.querySelectorAll<HTMLButtonElement>('.bp-plan-bar')).find(bar=>bar.dataset.revisionId===revision.revisionId)?.focus({preventScroll:true})
+  }
+}
+watch([()=>props.selectedId,tracksPerPage,()=>props.schedule],([id])=>{
+  // 显式选择候选版本后，详情读取或窗口缩放不能将其换回当前版本。
+  const explicit=props.schedule.revisions.find(revision=>revision.revisionId===selectedRevisionId.value&&revision.appointmentId===id)
+  const selected=explicit??props.schedule.revisions.find(revision=>revision.appointmentId===id&&revision.isCurrent)
+  selectedRevisionId.value=selected?.revisionId??''
+  const row=rows.value.find(row=>row.resource.berthId===selected?.berthId)
+  const plan=row?.allPlans.find(p=>p.revision.revisionId===selected?.revisionId)
   if(row&&plan)changeTrack(row.resource.berthId,Math.floor(plan.track/tracksPerPage.value))
 })
 async function zoom(value:number){
@@ -76,13 +99,14 @@ const now=ref(Date.now())
 const nowOffset = computed(() => (now.value-start.value)/3600_000*hourWidth.value)
 let clock:ReturnType<typeof setInterval>|undefined
 function syncClock(){clearInterval(clock);if(props.active&&!document.hidden){now.value=Date.now();clock=setInterval(()=>{now.value=Date.now()},15_000)}}
-watch(()=>props.active,()=>{drag.cancel();syncClock()},{immediate:true})
+watch(()=>props.active,()=>{drag.cancel();if(!props.active)closeChooser();syncClock()},{immediate:true})
 watch(()=>props.schedule,()=>drag.cancel())
 document.addEventListener('visibilitychange',syncClock)
 onScopeDispose(()=>{clearInterval(clock);document.removeEventListener('visibilitychange',syncClock)})
-async function current() { await nextTick(); if (scroll.value) scroll.value.scrollLeft = Math.max(0,nowOffset.value-110) }
-watch(() => props.schedule.from, current, {immediate:true})
-defineExpose({ current, interacting:drag.interacting })
+async function positionCurrent() { now.value=Date.now();await nextTick(); if (scroll.value) scroll.value.scrollLeft = now.value>=start.value&&now.value<end.value ? Math.max(0,nowOffset.value-110) : 0 }
+async function current() {drag.cancel();mode.value='chart';await positionCurrent()}
+watch(() => props.schedule.from, positionCurrent, {immediate:true})
+defineExpose({ current, interacting:computed(()=>drag.interacting.value||!!chooserBerthId.value) })
 </script>
 <template>
   <section class="bp-schedule glass-panel" aria-label="泊位资源排期">
@@ -92,10 +116,10 @@ defineExpose({ current, interacting:drag.interacting })
       <div class="bp-axis" :style="{width:`${142+hours*hourWidth}px`,'--bp-hour-width':`${hourWidth}px`}">
         <div class="bp-ruler"><div class="bp-corner">泊位 / 时间</div><div class="bp-ticks"><span v-for="tick in ticks" :key="tick.offset" :class="{midnight:tick.day}" :style="{left:`${tick.offset*hourWidth}px`}"><small v-if="tick.day">{{ tick.day }}</small>{{ tick.text }}</span><time v-if="nowOffset >= 0 && nowOffset < hours*hourWidth" class="bp-now-label" :style="{left:`${nowOffset}px`}">当前 {{ berthTime(new Date(now).toISOString()) }}</time></div></div>
         <div v-for="row in rows" :key="row.resource.berthId" class="bp-resource-row" >
-          <div class="bp-resource-label"><strong :title="row.resource.code">{{ row.resource.name }}</strong><small>{{ row.resource.lengthM }} m · 吃水 {{ row.resource.maxDraftM }} m</small><small v-if="row.resource.statusCode !== 'AVAILABLE'">{{ row.resource.statusCode === 'MAINTENANCE' ? '维护中' : '已停用' }}</small><div v-if="row.pageCount>1" class="bp-track-pages"><button :disabled="row.page===0" :aria-label="`${row.resource.name}上一组安排`" @click="changeTrack(row.resource.berthId,row.page-1)">‹</button><span>{{ row.page+1 }}/{{ row.pageCount }}</span><button :disabled="row.page+1>=row.pageCount" :aria-label="`${row.resource.name}下一组安排`" @click="changeTrack(row.resource.berthId,row.page+1)">›</button></div></div>
+          <div class="bp-resource-label"><strong :title="row.resource.code">{{ row.resource.name }}</strong><small>{{ row.resource.lengthM }} m · 吃水 {{ row.resource.maxDraftM }} m</small><small v-if="row.resource.statusCode !== 'AVAILABLE'">{{ row.resource.statusCode === 'MAINTENANCE' ? '维护中' : '已停用' }}</small><button v-if="row.pageCount>1" class="bp-overlap-choice" :aria-label="`${row.resource.name}重叠安排，${row.allPlans.length}项`" @click="openChooser(row.resource.berthId)">重叠安排 · {{ row.allPlans.length }}项<PortIcon name="arrow" :size="12"/></button></div>
           <div class="bp-lane" :data-berth-id="row.resource.berthId">
             <span v-if="nowOffset >= 0 && nowOffset < hours*hourWidth" class="bp-now" :style="{left:`${nowOffset}px`}"></span>
-            <button v-for="{revision:r,track} in row.plans" :key="r.revisionId" class="bp-plan-bar" :class="{candidate:!r.confirmedAt,movable:drag.movable(r),origin:preview?.revision.revisionId===r.revisionId}" :data-status="r.planStatusCode" :data-revision-id="r.revisionId" :style="{...span(r.plannedBerthingAt,r.plannedUnberthingAt),top:`calc(8px + ${track} * 54px)`}" :aria-pressed="selectedId === r.appointmentId" :aria-label="`${r.shipName}，${revisionLabel(r)}，版本${r.versionNo}，${formatDate(r.plannedBerthingAt)}至${formatDate(r.plannedUnberthingAt)}${planTimingNotice(r,now)?'，'+planTimingNotice(r,now):''}`" :title="`${r.shipName} · ${formatDate(r.plannedBerthingAt)} → ${formatDate(r.plannedUnberthingAt)}${planTimingNotice(r,now)?' · '+planTimingNotice(r,now):''}${drag.movable(r)?' · 拖动调整，松手后确认':''}`" @pointerdown="drag.start($event,r)" @pointermove="drag.move" @pointerup="drag.end" @pointercancel="drag.cancel" @lostpointercapture="drag.cancel" @click="drag.click($event,()=>emit('select',r.appointmentId))">
+            <button v-for="{revision:r,track} in row.plans" :key="r.revisionId" class="bp-plan-bar" :class="{candidate:!r.confirmedAt,movable:drag.movable(r),origin:preview?.revision.revisionId===r.revisionId}" :data-status="r.planStatusCode" :data-revision-id="r.revisionId" :style="{...span(r.plannedBerthingAt,r.plannedUnberthingAt),top:`calc(8px + ${track} * 54px)`}" :aria-pressed="selectedRevisionId === r.revisionId" :aria-label="`${r.shipName}，${revisionLabel(r)}，版本${r.versionNo}，${formatDate(r.plannedBerthingAt)}至${formatDate(r.plannedUnberthingAt)}${planTimingNotice(r,now)?'，'+planTimingNotice(r,now):''}`" :title="`${r.shipName} · ${formatDate(r.plannedBerthingAt)} → ${formatDate(r.plannedUnberthingAt)}${planTimingNotice(r,now)?' · '+planTimingNotice(r,now):''}${drag.movable(r)?' · 拖动调整，松手后确认':''}`" @pointerdown="drag.start($event,r)" @pointermove="drag.move" @pointerup="drag.end" @pointercancel="drag.cancel" @lostpointercapture="drag.cancel" @click="drag.click($event,()=>selectRevision(r))">
               <span class="bp-plan-caption" :style="captionStyle(r)"><strong><span v-if="drag.movable(r)" class="bp-drag-handle" aria-hidden="true">⠿</span><PortIcon name="ship" :size="18"/>{{ r.shipName }}<PortIcon v-if="planTimingNotice(r,now)" name="clock" :size="14" class="bp-time-alert"/></strong><span>{{ berthRange(r.plannedBerthingAt,r.plannedUnberthingAt) }} · {{ revisionLabel(r) }}</span></span>
             </button>
             <div v-if="preview?.berthId===row.resource.berthId" class="bp-drop-preview" :class="{invalid:!preview.valid}" :style="{...span(preview.plannedBerthingAt,preview.plannedUnberthingAt),top:'12px'}"><strong><PortIcon name="ship" :size="18"/>{{ preview.revision.shipName }}</strong><span>{{ berthRange(preview.plannedBerthingAt,preview.plannedUnberthingAt) }}</span></div>
@@ -107,8 +131,12 @@ defineExpose({ current, interacting:drag.interacting })
       </div>
     </div>
     <div v-show="mode === 'list'" class="bp-schedule-list">
-      <section v-for="row in rows" :key="row.resource.berthId"><h4>{{ row.resource.name }}</h4><button v-for="{revision:r} in row.allPlans" :key="r.revisionId" :aria-pressed="selectedId === r.appointmentId" @click="emit('select',r.appointmentId)"><strong>{{ r.shipName }}</strong><span>{{ formatDate(r.plannedBerthingAt) }} → {{ formatDate(r.plannedUnberthingAt) }}</span><span>{{ revisionLabel(r) }} · V{{ r.versionNo }}</span></button><button v-for="o in row.occupancies" :key="o.executedRevisionId" @click="emit('select',o.appointmentId)">{{ o.shipName }} · 实际 {{ formatDate(o.actualBerthingAt) }} → {{ o.actualUnberthingAt ? formatDate(o.actualUnberthingAt) : '未离泊' }}</button><p v-if="!row.plans.length && !row.occupancies.length">该时段暂无安排</p></section>
+      <section v-for="row in rows" :key="row.resource.berthId"><h4>{{ row.resource.name }}</h4><button v-for="{revision:r} in row.allPlans" :key="r.revisionId" :aria-pressed="selectedRevisionId === r.revisionId" @click="revealRevision(r)"><strong>{{ r.shipName }}</strong><span>{{ formatDate(r.plannedBerthingAt) }} → {{ formatDate(r.plannedUnberthingAt) }}</span><span>{{ revisionLabel(r) }} · V{{ r.versionNo }}</span></button><button v-for="o in row.occupancies" :key="o.executedRevisionId" @click="emit('select',o.appointmentId)">{{ o.shipName }} · 实际 {{ formatDate(o.actualBerthingAt) }} → {{ o.actualUnberthingAt ? formatDate(o.actualUnberthingAt) : '未离泊' }}</button><p v-if="!row.plans.length && !row.occupancies.length">该时段暂无安排</p></section>
     </div>
-    <footer class="bp-axis-footer"><span aria-live="polite">{{ preview ? (preview.issue || (preview.valid ? '松手查看调整 · Esc 取消' : '请选择开放泊位内的落点')) : `${rows.length} 个泊位 · ${hours} 小时` }}</span><div class="bp-time-navigation"><button class="bp-quiet" aria-label="上一时段" :disabled="scrollLeft<=0" @click="moveWindow(-1)">‹</button><button class="bp-quiet" @click="current">当前时刻 <PortIcon name="clock" :size="16"/></button><button class="bp-quiet" aria-label="下一时段" :disabled="scrollLeft>=142+hours*hourWidth-viewportWidth-1" @click="moveWindow(1)">›</button></div></footer>
+    <footer class="bp-axis-footer"><span aria-live="polite">{{ preview ? (preview.issue || (preview.valid ? '松手查看调整 · Esc 取消' : '请选择开放泊位内的落点')) : `${rows.length} 个泊位 · ${hours} 小时` }}</span><div class="bp-time-navigation"><button class="bp-quiet" aria-label="上一时段" :disabled="scrollLeft<=0" @click="moveWindow(-1)">‹</button><button class="bp-quiet" @click="emit('current')">当前时刻 <PortIcon name="clock" :size="16"/></button><button class="bp-quiet" aria-label="下一时段" :disabled="scrollLeft>=142+hours*hourWidth-viewportWidth-1" @click="moveWindow(1)">›</button></div></footer>
+    <dialog ref="chooser" class="bp-dialog bp-overlap-dialog" aria-labelledby="bp-overlap-title" @cancel.prevent="closeChooser">
+      <header><h2 id="bp-overlap-title">{{ chooserRow?.resource.name }} · 重叠安排</h2><button class="icon-button" aria-label="关闭重叠安排" @click="closeChooser"><PortIcon name="close"/></button></header>
+      <div class="bp-overlap-options"><button v-for="{revision:r} in chooserRow?.allPlans" :key="r.revisionId" :data-revision-id="r.revisionId" :aria-pressed="selectedRevisionId===r.revisionId" @click="revealRevision(r)"><strong>{{ r.shipName }}</strong><span>{{ revisionLabel(r) }} · V{{ r.versionNo }}</span><time>{{ formatDate(r.plannedBerthingAt) }} → {{ formatDate(r.plannedUnberthingAt) }}</time></button></div>
+    </dialog>
   </section>
 </template>
