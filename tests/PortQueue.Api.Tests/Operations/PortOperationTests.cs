@@ -126,6 +126,50 @@ public sealed class PortOperationTests(AppointmentDatabaseFixture fixture) : ICl
     }
 
     [Fact]
+    public async Task ReadyTasksPrecedeOlderAnchorageAndStablePagesKeepEveryVisitIncludingHistory()
+    {
+        var anchorage = await Seed(); var completed = await Seed(); var closed = await Seed();
+        var needsPlan = await Seed(withPlan: false); var enterFirst = await Seed(); var enterSecond = await Seed();
+        var berth = await Seed(); var unberth = await Seed();
+        SeedData[] seeds = [anchorage, completed, closed, needsPlan, enterFirst, enterSecond, berth, unberth];
+        var keyword = "priority-" + Guid.NewGuid().ToString("N");
+        await using var db = new SqlConnection(fixture.ConnectionString);
+        foreach (var seed in seeds)
+            await db.ExecuteAsync("UPDATE dbo.ship SET ship_name=@name WHERE ship_id=@id", new { name = keyword + seed.Appointment, id = seed.Ship });
+        await db.ExecuteAsync("UPDATE dbo.arrival_appointment SET requested_arrival_at=DATEADD(day,-1,requested_arrival_at) WHERE appointment_id=@id", new { id = anchorage.Appointment });
+        var anchor = await db.ExecuteScalarAsync<long>("SELECT TOP(1) anchorage_id FROM dbo.anchorage WHERE status_code='AVAILABLE'");
+        await AnchorStay(db, closed, anchor, At.AddHours(-4), At.AddHours(-3));
+        await db.ExecuteAsync("UPDATE dbo.arrival_appointment SET appointment_status_code='CANCELLED' WHERE appointment_id=@id", new { id = closed.Appointment });
+        await db.ExecuteAsync("EXEC dbo.usp_record_anchorage_event @id,@anchor,'ANCHORAGE_ENTER',@time,@actor;",
+            new { id = anchorage.Appointment, anchor, time = At.AddHours(-2).UtcDateTime, actor = anchorage.Actor });
+        await Command(db, needsPlan, "PORT_ENTER", At);
+        await Command(db, berth, "PORT_ENTER", At);
+        await Command(db, unberth, "PORT_ENTER", At); await Command(db, unberth, "BERTHING", At.AddHours(1));
+        await Command(db, completed, "PORT_ENTER", At); await Command(db, completed, "BERTHING", At.AddHours(1));
+        await Command(db, completed, "UNBERTHING", At.AddHours(2));
+
+        await using var factory = fixture.Factory.WithWebHostBuilder(_ => { }); var (client, _) = await Login(factory, "REVIEWER"); using var owned = client;
+        var expected = new[] { unberth, berth, enterFirst, enterSecond, needsPlan, anchorage, closed, completed }
+            .Select(seed => seed.Appointment.ToString(CultureInfo.InvariantCulture)).ToArray();
+        var all = await client.GetFromJsonAsync<OperationVisitPage>($"/api/operations/visits?keyword={keyword}&pageSize=100");
+        Assert.Equal(8, all!.TotalCount); Assert.Equal(expected, all.Items.Select(item => item.AppointmentId));
+        Assert.Equal("COMPLETED", all.Items[^1].TaskCode);
+        var paged = new List<string>();
+        for (var page = 1; page <= 4; page++)
+        {
+            var url = $"/api/operations/visits?keyword={keyword}&pageSize=2&page={page}";
+            var result = (await client.GetFromJsonAsync<OperationVisitPage>(url))!;
+            var repeated = (await client.GetFromJsonAsync<OperationVisitPage>(url))!;
+            Assert.Equal(8, result.TotalCount); Assert.Equal(2, result.Items.Count);
+            Assert.Equal(result.Items.Select(item => item.AppointmentId), repeated.Items.Select(item => item.AppointmentId));
+            paged.AddRange(result.Items.Select(item => item.AppointmentId));
+        }
+        Assert.Equal(expected, paged); Assert.Equal(8, paged.Distinct().Count());
+        var filtered = (await client.GetFromJsonAsync<OperationVisitPage>($"/api/operations/visits?keyword={keyword}&task=ANCHORAGE_LEAVE"))!;
+        Assert.Equal(1, filtered.TotalCount); Assert.Equal(anchorage.Appointment.ToString(CultureInfo.InvariantCulture), Assert.Single(filtered.Items).AppointmentId);
+    }
+
+    [Fact]
     public async Task FutureBeforeApprovalAndBeforePortEntryLeaveNoPartialFacts()
     {
         var seed = await Seed(); await using var db = new SqlConnection(fixture.ConnectionString);

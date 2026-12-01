@@ -305,8 +305,12 @@ BEGIN
                     AND (@mode='detail' OR ((@task='' OR task_code=@task) AND (@keyword=N'' OR CHARINDEX(@keyword,ship_name)>0
                         OR CHARINDEX(@keyword,appointment_no)>0 OR CHARINDEX(@keyword,call_no)>0)));
             IF @mode='list'
+                -- 先显示可直接登记的任务，再显示待安排/离锚及历史；同类按申请时间与主键稳定分页。
                 SET @payload=(SELECT @page Page,@page_size PageSize,(SELECT COUNT_BIG(*) FROM #visits) TotalCount,
-                    JSON_QUERY(COALESCE((SELECT * FROM #visits ORDER BY CASE WHEN TaskCode='COMPLETED' THEN 1 ELSE 0 END,RequestedArrivalAt,CONVERT(bigint,AppointmentId)
+                    JSON_QUERY(COALESCE((SELECT * FROM #visits ORDER BY CASE TaskCode
+                        WHEN 'UNBERTHING' THEN 0 WHEN 'BERTHING' THEN 1 WHEN 'PORT_ENTER' THEN 2
+                        WHEN 'NEEDS_PLAN' THEN 3 WHEN 'ANCHORAGE_LEAVE' THEN 4 WHEN 'CLOSED' THEN 5 ELSE 6 END,
+                        RequestedArrivalAt,CONVERT(bigint,AppointmentId)
                         OFFSET CONVERT(bigint,(@page-1))*@page_size ROWS FETCH NEXT @page_size ROWS ONLY FOR JSON PATH,INCLUDE_NULL_VALUES),N'[]')) Items FOR JSON PATH,WITHOUT_ARRAY_WRAPPER);
             ELSE IF @mode='detail' AND EXISTS(SELECT 1 FROM #visits)
             BEGIN
