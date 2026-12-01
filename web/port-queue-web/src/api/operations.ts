@@ -32,8 +32,8 @@ async function responseData(response:Response,write=false):Promise<unknown> {
   return data
 }
 async function read(path:string,signal:AbortSignal) {return responseData(await fetch(`/api/operations/${path}`,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])}))}
-export async function fetchOperationVisits(keyword:string,task:string,page:number,signal:AbortSignal):Promise<OperationVisitPage> {
-  const value=await read(`visits?${new URLSearchParams({keyword,task,page:String(page),pageSize:'6'})}`,signal)
+export async function fetchOperationVisits(keyword:string,task:string,page:number,pageSize:number,signal:AbortSignal):Promise<OperationVisitPage> {
+  const value=await read(`visits?${new URLSearchParams({keyword,task,page:String(page),pageSize:String(pageSize)})}`,signal)
   if(!object(value)||!Number.isInteger(value.page)||!Number.isInteger(value.pageSize)||typeof value.totalCount!=='number'||!Number.isSafeInteger(value.totalCount)||value.totalCount<0||!array(value.items,visit))throw new OperationError('到访清单格式异常，请重试。')
   return value as unknown as OperationVisitPage
 }

@@ -3,15 +3,15 @@ import {fetchOperationDetail,fetchOperationResources,fetchOperationVisits} from 
 import type {OperationResource,OperationTask,OperationVisitDetail,OperationVisitPage} from '../types/operations'
 export function useOperations(){
   const visits=ref<OperationVisitPage|null>(null),detail=ref<OperationVisitDetail|null>(null),resources=ref<OperationResource[]|null>(null)
-  const keyword=ref(''),task=ref<OperationTask|''>(''),page=ref(1),selectedId=ref('')
+  const keyword=ref(''),task=ref<OperationTask|''>(''),page=ref(1),pageSize=ref(20),selectedId=ref('')
   const listLoading=ref(false),detailLoading=ref(false),resourcesLoading=ref(false),listError=ref(''),detailError=ref(''),resourcesError=ref('')
   let listRequest:AbortController|undefined,detailRequest:AbortController|undefined,resourceRequest:AbortController|undefined
   let listRead=0,detailRead=0,resourcesRead=0,listKey='',lifecycle=0
-  const key=()=>`${keyword.value}|${task.value}|${page.value}`
+  const key=()=>JSON.stringify([keyword.value,task.value,page.value,pageSize.value])
   const message=(e:unknown)=>e instanceof Error?e.message:'读取失败，请重试。'
   async function loadList(){
     listRequest?.abort();const request=new AbortController();listRequest=request;listLoading.value=true;listError.value='';const queryKey=key()
-    try{const value=await fetchOperationVisits(keyword.value,task.value,page.value,request.signal)
+    try{const value=await fetchOperationVisits(keyword.value,task.value,page.value,pageSize.value,request.signal)
       if(listRequest!==request||request.signal.aborted)return
       const last=Math.max(1,Math.ceil(value.totalCount/value.pageSize));if(page.value>last){page.value=last;await loadList();return}
       visits.value=value;listRead=Date.now();listKey=queryKey
@@ -48,7 +48,7 @@ export function useOperations(){
     listRequest=detailRequest=resourceRequest=undefined;listLoading.value=detailLoading.value=resourcesLoading.value=false
   }
   function invalidate(){suspend();listRead=detailRead=resourcesRead=0}
-  function clear(){invalidate();visits.value=null;detail.value=null;resources.value=null;selectedId.value='';keyword.value='';task.value='';page.value=1;listKey='';listError.value=detailError.value=resourcesError.value=''}
+  function clear(){invalidate();visits.value=null;detail.value=null;resources.value=null;selectedId.value='';keyword.value='';task.value='';page.value=1;pageSize.value=20;listKey='';listError.value=detailError.value=resourcesError.value=''}
   onScopeDispose(clear)
-  return {visits,detail,resources,keyword,task,page,selectedId,listLoading,detailLoading,resourcesLoading,listError,detailError,resourcesError,loadList,select,loadResources,refresh,suspend,invalidate,clear}
+  return {visits,detail,resources,keyword,task,page,pageSize,selectedId,listLoading,detailLoading,resourcesLoading,listError,detailError,resourcesError,loadList,select,loadResources,refresh,suspend,invalidate,clear}
 }
