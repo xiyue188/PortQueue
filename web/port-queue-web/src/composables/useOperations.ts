@@ -41,7 +41,12 @@ export function useOperations(){
     await Promise.all(tasks)
     if(generation===lifecycle&&!selectedId.value&&visits.value?.items[0]&&!listRequest?.signal.aborted)await select(visits.value.items[0].appointmentId)
   }
-  function suspend(){lifecycle++;listRequest?.abort();detailRequest?.abort();resourceRequest?.abort();listRequest=detailRequest=resourceRequest=undefined;listLoading.value=detailLoading.value=resourcesLoading.value=false}
+  function suspend(){
+    lifecycle++;listRequest?.abort();detailRequest?.abort();resourceRequest?.abort()
+    // 保留当前查询意图，但取消新条件读取后不能让旧条件结果重新变为可操作。
+    if(visits.value&&listKey!==key()){visits.value=null;listRead=0;listError.value='查询已暂停，请重试清单。'}
+    listRequest=detailRequest=resourceRequest=undefined;listLoading.value=detailLoading.value=resourcesLoading.value=false
+  }
   function invalidate(){suspend();listRead=detailRead=resourcesRead=0}
   function clear(){invalidate();visits.value=null;detail.value=null;resources.value=null;selectedId.value='';keyword.value='';task.value='';page.value=1;listKey='';listError.value=detailError.value=resourcesError.value=''}
   onScopeDispose(clear)

@@ -112,3 +112,29 @@ test('只读事实就地展开，暂停或终止历史仍有入口且无新登�
  await page.getByRole('button',{name:'刷新',exact:true}).click();await expect(page.locator('#op-action-title')).toHaveText('预约已撤销');await expect(page.locator('.op-entry')).toHaveCount(0)
  await page.getByRole('button',{name:'完整时间线',exact:true}).click();await page.getByRole('button',{name:'查看事实',exact:true}).click();await expect(page.locator('.op-fact-meta')).toContainText('核对锚地记录');await expect(page).toHaveURL(/#events$/);await expect(page.locator('.op-full-timeline li[data-event]')).toHaveCount(1)
 })
+
+for(const scenario of ['关键词与编辑','状态与历史','分页与离页'] as const)test(`取消条件查询不冒用旧结果：${scenario}`,async({page})=>{
+ await setup(page);let release:()=>void=()=>{};const gate=new Promise<void>(r=>release=r);let received=false,delay=true
+ await page.route('**/api/operations/visits?*',async route=>{
+  const query=new URL(route.request().url()).searchParams
+  const changed=scenario==='关键词与编辑'?query.get('keyword')==='远洋2':scenario==='状态与历史'?query.get('task')==='BERTHING':query.get('page')==='2'
+  if(changed&&delay){received=true;await gate;await route.fulfill({json:{page:scenario==='分页与离页'?2:1,pageSize:6,totalCount:scenario==='分页与离页'?7:1,items:[visit(scenario==='分页与离页'?'7':'2','BERTHING')]}}).catch(()=>{});return}
+  return route.fallback()
+ })
+ if(scenario==='关键词与编辑'){await page.getByRole('searchbox',{name:'查找作业到访'}).fill('远洋2');await page.locator('.op-search').getByRole('button',{name:'查询'}).click()}
+ else if(scenario==='状态与历史')await page.getByRole('button',{name:'待靠泊',exact:true}).click()
+ else await page.getByRole('button',{name:'下一页作业到访'}).click()
+ await expect.poll(()=>received).toBe(true)
+ if(scenario==='关键词与编辑')await page.locator('#op-time').fill('2026-11-29T09:00:00')
+ else if(scenario==='状态与历史')await page.getByRole('button',{name:'完整时间线',exact:true}).click()
+ else await page.getByRole('navigation',{name:'业务导航'}).getByRole('button',{name:'总览',exact:true}).click()
+ await expect(page.locator('.op-task')).toHaveCount(0)
+ await expect(page.locator('.op-docket>header')).toContainText('— 艘次')
+ await expect(page.locator('.op-identity h2')).toHaveText('远洋1号')
+ release();delay=false
+ if(scenario==='关键词与编辑'){await expect(page.getByRole('searchbox',{name:'查找作业到访'})).toHaveValue('远洋2');await expect(page.locator('.op-applied-query')).toContainText('远洋2');await page.getByRole('button',{name:'取消编辑'}).click()}
+ else if(scenario==='状态与历史'){await page.getByRole('button',{name:'关闭完整时间线'}).click();await expect(page.getByRole('button',{name:'待靠泊',exact:true})).toHaveAttribute('aria-pressed','true');await page.getByRole('button',{name:'重试清单',exact:true}).click()}
+ else await page.getByRole('navigation',{name:'业务导航'}).getByRole('button',{name:'进出港记录',exact:true}).click()
+ await expect(page.locator('.op-tasks')).toContainText(scenario==='分页与离页'?'远洋7号':'远洋2号')
+ await expect(page.locator('.op-tasks')).not.toContainText('远洋1号')
+})
