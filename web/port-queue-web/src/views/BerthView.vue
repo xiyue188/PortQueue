@@ -13,7 +13,7 @@ import { berthTime, planLabel, planTimingNotice } from '../utils/berthPresentati
 import scene from '../assets/port-scene.png'
 import '../styles/berth.css'
 const props = defineProps<{active:boolean; accountSession:SessionClient}>()
-const emit = defineEmits<{appointment:[id:string]; anchorage:[id:string]; changed:[]}>()
+const emit = defineEmits<{appointment:[id:string]; anchorage:[id:string]; operations:[id:string]; changed:[]}>()
 const model = useBerths()
 const {schedule,visits,detail,selectedId,date,hours,scope,keyword,page,loading,visitsLoading,detailLoading,error,visitsError,detailError} = model
 const input = ref(''), composing = ref(false), historyDialog = ref<HTMLDialogElement>(), timeline = ref<InstanceType<typeof BerthTimeline>>()
@@ -125,7 +125,7 @@ defineExpose({refresh,locateAppointment,invalidate})
                 <button v-if="['DRAFT','CONFIRMED'].includes(detail.planStatusCode??'')" class="bp-quiet bp-cancel-plan" @click="openOperation('cancel')">取消计划</button>
               </template>
               <button v-if="canArrange && detail.canRecompile" class="button button-primary" @click="openOperation('draft')">重新编制计划</button>
-              <div class="bp-related"><button class="bp-quiet" @click="emit('appointment',detail.appointmentId)">查看进港预约 <PortIcon name="arrow" :size="16"/></button><button v-if="detail.queueEntryId" class="bp-quiet" @click="emit('anchorage',detail.appointmentId)">查看锚地停留 <PortIcon name="anchor" :size="16"/></button></div>
+              <div class="bp-related"><button v-if="detail.events.length || ['APPROVED','COMPLETED'].includes(detail.appointmentStatusCode)" class="bp-quiet" @click="emit('operations',detail.appointmentId)">进港与靠离泊 <PortIcon name="document" :size="16"/></button><button class="bp-quiet" @click="emit('appointment',detail.appointmentId)">查看进港预约 <PortIcon name="arrow" :size="16"/></button><button v-if="detail.queueEntryId" class="bp-quiet" @click="emit('anchorage',detail.appointmentId)">查看锚地停留 <PortIcon name="anchor" :size="16"/></button></div>
             </footer>
           </template>
           <div v-else class="bp-empty"><PortIcon name="ship" :size="34"/><p v-if="detailError" role="alert">{{ detailError }}</p><p v-else>{{ detailLoading ? '正在读取到访…' : '选择时间条或到访' }}</p><button v-if="detailError && selectedId" class="button" @click="model.select(selectedId)">重新读取</button></div>

@@ -52,6 +52,7 @@ export function useAppointments(pageSize = 20) {
     return load({ ...(pendingQuery.value ?? query.value), keyword: keyword.trim(), status, page: 1 })
   }
 
-  onScopeDispose(() => { requestId++; controller?.abort() })
-  return { query, pendingQuery, rows, totalCount, totalPages, loading, error, lastUpdated, load, search }
+  function invalidate() { requestId++; controller?.abort(); loading.value = false; lastUpdated.value = null }
+  onScopeDispose(invalidate)
+  return { query, pendingQuery, rows, totalCount, totalPages, loading, error, lastUpdated, load, search, invalidate }
 }

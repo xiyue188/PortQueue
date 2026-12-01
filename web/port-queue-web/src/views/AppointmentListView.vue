@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 两个页面分别缓存查询与选择，共用稳定工作区；页内查询不重建整个页面。
+// 业务页面分别缓存查询与选择，共用稳定工作区；页内查询不重建整个页面。
 import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from 'vue'
 import PortIcon from '../components/PortIcon.vue'
 import AppointmentSearch from '../components/AppointmentSearch.vue'
@@ -12,6 +12,7 @@ import SessionAccount from '../components/SessionAccount.vue'
 import RecentPortEvents from '../components/RecentPortEvents.vue'
 import AnchorageView from './AnchorageView.vue'
 import BerthView from './BerthView.vue'
+import OperationsView from './OperationsView.vue'
 import { useSession } from '../composables/useSession'
 import { useOverview } from '../composables/useOverview'
 import { useAppointments } from '../composables/useAppointments'
@@ -20,8 +21,8 @@ import type { AppointmentItem, AppointmentQuery, AppointmentStatus } from '../ty
 import { formatDate, statusClass, statusLabel } from '../utils/appointmentPresentation'
 import vesselImage from '../assets/vessel-reference.png'
 
-type View = 'overview' | 'appointments' | 'queue' | 'plans'
-const viewFromHash = (): View => location.hash === '#plans' ? 'plans' : location.hash === '#queue' ? 'queue' : location.hash === '#appointments' ? 'appointments' : 'overview'
+type View = 'overview' | 'appointments' | 'queue' | 'plans' | 'events'
+const viewFromHash = (): View => location.hash === '#events' ? 'events' : location.hash === '#plans' ? 'plans' : location.hash === '#queue' ? 'queue' : location.hash === '#appointments' ? 'appointments' : 'overview'
 const activeView = ref<View>(viewFromHash())
 const mobileMenuOpen = ref(false)
 const keyword = ref('')
@@ -31,9 +32,7 @@ const saveFeedback = ref('')
 const registration = ref<InstanceType<typeof AppointmentRegistration>>()
 const anchorageView = ref<InstanceType<typeof AnchorageView>>()
 const berthView = ref<InstanceType<typeof BerthView>>()
-const unavailableDialog = ref<HTMLDialogElement>()
-const unavailableTitle = ref('')
-let unavailableTrigger: HTMLElement | null = null
+const operationsView = ref<InstanceType<typeof OperationsView>>()
 const list = useAppointments()
 const detail = useAppointmentSelection()
 // 审核反馈仅属于原预约；主动改变筛选或选择时不能挂到下一条记录上。
@@ -41,12 +40,9 @@ watch(detail.requestedId, (id, previous) => { if (id !== previous) saveFeedback.
 const { query, rows, totalCount, totalPages, loading, error, load, search } = list
 const selected = computed(() => detail.loading.value || detail.error.value || (detail.requestedId.value && !detail.item.value) ? undefined
   : detail.item.value ?? (error.value ? undefined : rows.value.find(row => row.appointmentId === selectedId.value) ?? rows.value[0]))
-const { overview, overviewError, overviewLoading, refreshOverview } = useOverview(computed(() => activeView.value === 'overview'))
-const title = computed(() => ({ overview:'总览', appointments:'进港预约', queue:'锚地排队', plans:'泊位计划' }[activeView.value]))
+const { overview, overviewError, overviewLoading, refreshOverview, invalidateOverview } = useOverview(computed(() => activeView.value === 'overview'))
+const title = computed(() => ({ overview:'总览', appointments:'进港预约', queue:'锚地排队', plans:'泊位计划', events:'进出港记录' }[activeView.value]))
 const dateLabel = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
-const plannedNavigation = [
-  { label: '进出港记录', icon: 'document', view: 'events' as const },
-]
 // 清单首次加载和明确筛选后，精确读取首项；独立详情/审核结果不被列表刷新覆盖。
 watch(rows, records => {
   if (!detail.requestedId.value && records.length) detail.select(records.find(r => r.appointmentId === selectedId.value) ?? records[0]!)
@@ -54,6 +50,7 @@ watch(rows, records => {
 async function reviewed(id: string, decision: 'APPROVED' | 'REJECTED') {
   anchorageView.value?.invalidate()
   berthView.value?.invalidate()
+  operationsView.value?.invalidate()
   saveFeedback.value = decision === 'APPROVED' ? '预约已批准。' : '预约已驳回。'
   await Promise.all([detail.open(id), load(), refreshOverview()])
   if (detail.error.value || error.value || overviewError.value) saveFeedback.value += '部分信息暂未刷新，可点击刷新重读；无需再次审核。'
@@ -62,6 +59,7 @@ async function reviewed(id: string, decision: 'APPROVED' | 'REJECTED') {
 async function reconcileReview(id: string) {
   anchorageView.value?.invalidate()
   berthView.value?.invalidate()
+  operationsView.value?.invalidate()
   saveFeedback.value = ''
   await Promise.all([detail.open(id), load(), refreshOverview()])
   if (detail.item.value && detail.item.value.appointmentStatusCode !== 'PENDING') saveFeedback.value = '已读取最新审核结果。'
@@ -70,6 +68,7 @@ async function reconcileReview(id: string) {
 async function registered(id: string, status: string, operation?: 'cancel' | 'change') {
   if (operation) anchorageView.value?.invalidate()
   berthView.value?.invalidate()
+  operationsView.value?.invalidate()
   switchView('appointments'); await Promise.all([detail.open(id), load(), refreshOverview()])
   saveFeedback.value = operation === 'cancel' ? '预约已撤销。' : operation === 'change' ? '变更已提交复审。'
     : status === 'DRAFT' ? '草稿已保存。' : status === 'PENDING' ? '预约已提交，等待审核。' : '已读取该登记请求的当前结果。'
@@ -79,11 +78,13 @@ async function registered(id: string, status: string, operation?: 'cancel' | 'ch
 async function reconcileRegistration(id: string) {
   anchorageView.value?.invalidate()
   berthView.value?.invalidate()
+  operationsView.value?.invalidate()
   await Promise.all([detail.open(id), load(), refreshOverview()]); saveFeedback.value = detail.error.value ? '暂未读到最新内容，请重试读取。' : '已读取最新内容，请核对预约状态与申报资料。'
 }
 let listVisited = false
+let listInvalidated = false
 function ensureList() {
-  if (!listVisited) { listVisited = true; void load() }
+  if (!listVisited || listInvalidated) { listVisited = true; listInvalidated = false; void load() }
   // 关联业务写入只让详情过期，保留由搜索或跨页入口选中的到访。
   if (detail.requestedId.value && !detail.item.value && !detail.loading.value) detail.retry()
 }
@@ -93,14 +94,7 @@ function switchView(view: View) {
   mobileMenuOpen.value = false
   if (view === 'appointments') ensureList()
 }
-// 保留主图入口；未开放模块不创建替代页面，也不请求后续业务 API。
-function openBusiness(view: 'appointments' | 'queue' | 'plans' | 'events') {
-  if (view === 'appointments' || view === 'queue' || view === 'plans') { switchView(view); return }
-  unavailableTrigger = document.activeElement as HTMLElement
-  unavailableTitle.value = plannedNavigation.find(nav => nav.view === view)!.label
-  unavailableDialog.value?.showModal()
-}
-function closeUnavailable() { unavailableDialog.value?.close(); unavailableTrigger?.focus() }
+function openBusiness(view: 'appointments' | 'queue' | 'plans' | 'events') { switchView(view) }
 function historyChange() { activeView.value = viewFromHash(); mobileMenuOpen.value = false; if (activeView.value === 'appointments') ensureList() }
 // 连续操作基于最近已提交的意图合并；尚未提交的输入草稿不影响状态切换。
 function submit() { detail.clear(); listVisited = true; switchView('appointments'); void search(keyword.value, (list.pendingQuery.value ?? query.value).status) }
@@ -113,12 +107,14 @@ function chooseSuggestion(item: AppointmentItem) {
   detail.select(item)
   switchView('appointments')
 }
-function refresh() { if (activeView.value === 'queue') { void anchorageView.value?.refresh(); return }; if (activeView.value === 'plans') { void berthView.value?.refresh(); return }; detail.clear(); void refreshOverview(); if (listVisited) void load() }
+function refresh() { if (activeView.value === 'events') { void operationsView.value?.refresh(); return };  if (activeView.value === 'queue') { void anchorageView.value?.refresh(); return }; if (activeView.value === 'plans') { void berthView.value?.refresh(); return }; detail.clear(); void refreshOverview(); if (listVisited) void load() }
 async function openAnchorage(id: string) { switchView('queue'); await nextTick(); await anchorageView.value?.locateAppointment(id) }
 async function openBerth(id: string) { switchView('plans'); await nextTick(); await berthView.value?.locateAppointment(id) }
+async function openOperations(id: string) { switchView('events'); await nextTick(); await operationsView.value?.locateAppointment(id) }
+function operationsChanged() { anchorageView.value?.invalidate(); berthView.value?.invalidate(); invalidateAppointment(); list.invalidate(); listInvalidated = true; invalidateOverview() }
 function invalidateAppointment() { detail.invalidate(); if (activeView.value === 'appointments') detail.retry() }
-function anchorageChanged() { berthView.value?.invalidate(); invalidateAppointment(); void refreshOverview() }
-function berthChanged() { anchorageView.value?.invalidate(); invalidateAppointment(); void refreshOverview() }
+function anchorageChanged() { operationsView.value?.invalidate(); berthView.value?.invalidate(); invalidateAppointment(); void refreshOverview() }
+function berthChanged() { operationsView.value?.invalidate(); anchorageView.value?.invalidate(); invalidateAppointment(); void refreshOverview() }
 function reset() { detail.clear(); keyword.value = ''; void search('', '') }
 function clearKeyword() { detail.clear(); keyword.value = ''; void search('', (list.pendingQuery.value ?? query.value).status) }
 function filterStatus(status: AppointmentStatus | '') { detail.clear(); void search((list.pendingQuery.value ?? query.value).keyword, status) }
@@ -146,7 +142,7 @@ onScopeDispose(() => window.removeEventListener('popstate', historyChange))
         <button :aria-current="activeView === 'appointments' ? 'page' : undefined" @click="switchView('appointments')"><PortIcon name="ship" /><span>进港预约</span></button>
         <button :aria-current="activeView === 'queue' ? 'page' : undefined" @click="switchView('queue')"><PortIcon name="anchor" /><span>锚地排队</span></button>
         <button :aria-current="activeView === 'plans' ? 'page' : undefined" @click="switchView('plans')"><PortIcon name="berth" /><span>泊位计划</span></button>
-        <button v-for="nav in plannedNavigation" :key="nav.label" disabled><PortIcon :name="nav.icon" /><span>{{ nav.label }}</span><small>待接入</small></button>
+        <button :aria-current="activeView === 'events' ? 'page' : undefined" @click="switchView('events')"><PortIcon name="document"/><span>进出港记录</span></button>
         <button disabled><PortIcon name="chart" /><span>查询统计</span><small>待接入</small></button>
       </nav>
       <div class="sidebar-bottom">
@@ -204,19 +200,16 @@ onScopeDispose(() => window.removeEventListener('popstate', historyChange))
             <p v-if="saveFeedback" class="save-feedback" role="status">{{ saveFeedback }}</p>
             <AppointmentRegistration ref="registration" :item="detail.item.value ?? undefined" :account-session="accountSession" @saved="registered" @reconcile="reconcileRegistration" />
             <template v-if="selected">
-              <AppointmentDetail :item="selected" :account-session="accountSession" @saved="reviewed" @reconcile="reconcileReview" @anchorage="openAnchorage" @berth="openBerth" />
+              <AppointmentDetail :item="selected" :account-session="accountSession" @saved="reviewed" @reconcile="reconcileReview" @anchorage="openAnchorage" @berth="openBerth" @operations="openOperations" />
             </template>
             <aside v-else class="glass-panel detail-panel detail-placeholder"><PortIcon name="document" :size="30" /><p v-if="detail.error.value" role="alert">{{ detail.error.value }}</p><p v-else>{{ loading || detail.loading.value ? '正在载入详情…' : '选择预约查看详情' }}</p><button v-if="detail.error.value" class="button" @click="detail.retry">重试详情</button></aside>
           </div>
         </div>
       </div>
 
-      <AnchorageView ref="anchorageView" :active="activeView === 'queue'" :account-session="accountSession" @appointment="openEvent" @berth="openBerth" @changed="anchorageChanged" />
-      <BerthView ref="berthView" :active="activeView === 'plans'" :account-session="accountSession" @appointment="openEvent" @anchorage="openAnchorage" @changed="berthChanged" />
+      <AnchorageView ref="anchorageView" :active="activeView === 'queue'" :account-session="accountSession" @appointment="openEvent" @berth="openBerth" @operations="openOperations" @changed="anchorageChanged" />
+      <BerthView ref="berthView" :active="activeView === 'plans'" :account-session="accountSession" @appointment="openEvent" @anchorage="openAnchorage" @operations="openOperations" @changed="berthChanged" />
+      <OperationsView ref="operationsView" :active="activeView === 'events'" :account-session="accountSession" @appointment="openEvent" @anchorage="openAnchorage" @berth="openBerth" @changed="operationsChanged" />
     </main>
   </div>
-  <dialog ref="unavailableDialog" class="unavailable-dialog" aria-labelledby="unavailable-title" @cancel.prevent="closeUnavailable">
-    <h2 id="unavailable-title">{{ unavailableTitle }}</h2><p>该模块尚未接入。</p>
-    <button class="button button-primary" @click="closeUnavailable">返回总览</button>
-  </dialog>
 </template>

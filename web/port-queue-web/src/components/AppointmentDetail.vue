@@ -8,7 +8,7 @@ import type { AppointmentItem, AppointmentDetail, AppointmentResubmission } from
 import type { SessionClient } from '../composables/useSession'
 import { formatDate, statusLabel } from '../utils/appointmentPresentation'
 const props = defineProps<{ item: AppointmentItem; accountSession: SessionClient }>()
-const emit = defineEmits<{ saved: [id: string, decision: 'APPROVED' | 'REJECTED']; reconcile: [id: string]; anchorage: [id: string]; berth: [id:string] }>()
+const emit = defineEmits<{ saved: [id: string, decision: 'APPROVED' | 'REJECTED']; reconcile: [id: string]; anchorage: [id: string]; berth: [id:string]; operations: [id:string] }>()
 const detail = computed(() => 'estimatedOperationHours' in props.item ? props.item as AppointmentDetail : null)
 const quantity = (value: number | null, unit: string) => value === null ? '未申报' : `${value.toLocaleString('zh-CN', { maximumFractionDigits: 2 })} ${unit}`
 const history = ref<AppointmentResubmission[]>()
@@ -97,6 +97,7 @@ async function loadHistory() {
     <footer v-if="detail && accountSession.session.value?.user && (detail.hasAnchorageStay || detail.hasBerthPlan || ['APPROVED','COMPLETED'].includes(item.appointmentStatusCode))" class="detail-related">
       <button v-if="detail.hasAnchorageStay" class="button" @click="emit('anchorage',item.appointmentId)">查看锚地停留 <PortIcon name="arrow" :size="16"/></button>
       <button v-if="detail.hasBerthPlan || ['APPROVED','COMPLETED'].includes(item.appointmentStatusCode)" class="button" @click="emit('berth',item.appointmentId)">查看泊位安排 <PortIcon name="berth" :size="16"/></button>
+      <button v-if="detail.hasAnchorageStay || ['APPROVED','COMPLETED'].includes(item.appointmentStatusCode)" class="button" @click="emit('operations',item.appointmentId)">进港与靠离泊 <PortIcon name="document" :size="16"/></button>
     </footer>
   </aside>
 </template>

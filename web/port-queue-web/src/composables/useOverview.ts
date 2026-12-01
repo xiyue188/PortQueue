@@ -64,7 +64,7 @@ export function useOverview(active: Readonly<Ref<boolean>>) {
   function schedule() {
     window.clearTimeout(pollTimer)
     if (!active.value || document.hidden || overviewLoading.value) return
-    const delay = lastSettledAt ? Math.max(0, interval - (Date.now() - lastSettledAt)) : interval
+    const delay = lastSettledAt ? Math.max(0, interval - (Date.now() - lastSettledAt)) : 0
     pollTimer = window.setTimeout(() => { void refreshOverview(requestedEventsPage) }, delay)
   }
   async function refreshOverview(eventsPage = requestedEventsPage) {
@@ -105,5 +105,6 @@ export function useOverview(active: Readonly<Ref<boolean>>) {
     sequence++; controller?.abort(); window.clearTimeout(pollTimer)
     document.removeEventListener('visibilitychange', schedule)
   })
-  return { overview, overviewError, overviewLoading, refreshOverview }
+  function invalidateOverview() { sequence++; controller?.abort(); window.clearTimeout(pollTimer); overviewLoading.value = false; lastSettledAt = 0; if (active.value && !document.hidden) void refreshOverview() }
+  return { overview, overviewError, overviewLoading, refreshOverview, invalidateOverview }
 }

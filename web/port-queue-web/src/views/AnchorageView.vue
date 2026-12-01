@@ -9,7 +9,7 @@ import AnchorageOperation from '../components/AnchorageOperation.vue'
 import { formatDate } from '../utils/appointmentPresentation'
 import scene from '../assets/port-scene.png'
 const props = defineProps<{ active: boolean; accountSession: SessionClient }>()
-const emit = defineEmits<{ appointment: [id: string]; berth: [id:string]; changed: [] }>()
+const emit = defineEmits<{ appointment: [id: string]; berth: [id:string]; operations: [id:string]; changed: [] }>()
 const model = useAnchorages()
 const { facilities, queue, detail, areaId, selectedId, loading, detailLoading, error, detailError } = model
 const query = ref(''), composing = ref(false), occupancyOpen = ref(false)
@@ -133,6 +133,7 @@ defineExpose({ refresh, locateAppointment, invalidate })
             <button class="aq-link" :disabled="!detail" @click="detail && emit('appointment',detail.appointmentId)">查看进港预约 <PortIcon name="document" :size="16"/></button>
             <button class="aq-link" :disabled="!detail" @click="detail && emit('berth',detail.appointmentId)">查看泊位安排 <PortIcon name="berth" :size="16"/></button>
             <button class="aq-link" :disabled="!detail" @click="openTimeline()">展开时间线 <PortIcon name="arrow" :size="16"/></button>
+            <button class="aq-link" :disabled="!detail" @click="detail && emit('operations',detail.appointmentId)">进港与靠离泊 <PortIcon name="document" :size="16"/></button>
           </nav>
         </header>
         <div class="aq-steps">
