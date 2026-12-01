@@ -1,5 +1,7 @@
 # PortQueue 最终验收计划
 
+当前补充（2026-12-01）：6A—6C真实待办、进港/靠离泊登记与五类事实时间更正已完成本批验收。E08、E09及U01/U04/U06适用部分包含真实SQL/HTTP、隔离浏览器连续办理和独立审查；证据见[阶段6 review](reviews/2026-12-01-stage6-operations.md)。第七阶段统计、基础维护、最终数据整理和全系统终验尚未完成，不能把本批通过等同最终交付。
+
 更新：2026-11-29。本文定义整套系统的完成标准；各项尚须按[阶段计划](stage-plans.md)实施和执行，不能把本清单当作通过记录。已有中期结果见[中期交付](stages/midterm-delivery-guide.md)及历史review。设计依据见[后续模块设计](design/post-midterm-direction.md)。
 
 ## 1. 验收对象与环境
