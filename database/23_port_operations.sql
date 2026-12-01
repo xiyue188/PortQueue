@@ -80,15 +80,35 @@ BEGIN
         AND ((left_anchorage_at IS NOT NULL AND (entered_anchorage_at IS NULL OR left_anchorage_at<entered_anchorage_at))
             OR (@port IS NOT NULL AND (left_anchorage_at IS NULL OR left_anchorage_at>@port))))
         THROW 52507,N'进港必须在全部锚泊结束后，离锚不能早于入锚。',1;
-    DECLARE @first_approval datetime2(0);
-    SELECT @first_approval=MIN(t.approved_at) FROM (
-        SELECT @review approved_at UNION ALL
-        SELECT TRY_CONVERT(datetime2,JSON_VALUE(l.old_data_json,'$.reviewed_at')) FROM dbo.audit_log l
-        WHERE l.table_name='arrival_appointment' AND l.record_id=CONVERT(varchar(100),@appointment_id)
+    -- Each stay keeps the approval episode applicable to its original entry, even after later reapproval.
+    -- The immutable INSERT audit anchors that episode; correcting one stay cannot borrow an earlier approval.
+    DECLARE @approvals TABLE(approved_at datetime2(0) PRIMARY KEY,invalidated_at datetime2(0) NULL);
+    INSERT @approvals(approved_at)
+    SELECT DISTINCT approved_at FROM (
+        SELECT a.reviewed_at approved_at FROM dbo.arrival_appointment a WHERE a.appointment_id=@appointment_id
+            AND a.appointment_status_code IN ('APPROVED','COMPLETED')
+        UNION ALL SELECT TRY_CONVERT(datetime2,JSON_VALUE(j.data,'$.reviewed_at')) FROM dbo.audit_log l
+            CROSS APPLY(VALUES(l.old_data_json),(l.new_data_json)) j(data)
+            WHERE l.table_name='arrival_appointment' AND l.record_id=CONVERT(varchar(100),@appointment_id)
+                AND JSON_VALUE(j.data,'$.appointment_status_code') IN ('APPROVED','COMPLETED')
+    ) history WHERE approved_at IS NOT NULL;
+    UPDATE approved SET invalidated_at=ended.at FROM @approvals approved
+    CROSS APPLY(SELECT MIN(CASE WHEN JSON_VALUE(l.new_data_json,'$.lifecycle_action')='REAPPROVE'
+        THEN COALESCE(TRY_CONVERT(datetime2,JSON_VALUE(l.new_data_json,'$.submitted_at')),l.operated_at) ELSE l.operated_at END) at
+        FROM dbo.audit_log l WHERE l.table_name='arrival_appointment' AND l.record_id=CONVERT(varchar(100),@appointment_id)
             AND JSON_VALUE(l.old_data_json,'$.appointment_status_code')='APPROVED'
-    ) t;
-    IF EXISTS(SELECT 1 FROM dbo.v_anchorage_queue WHERE appointment_id=@appointment_id AND entered_anchorage_at<@first_approval)
-        THROW 52507,N'入锚不能早于本次到访首次批准。',1;
+            AND TRY_CONVERT(datetime2,JSON_VALUE(l.old_data_json,'$.reviewed_at'))=approved.approved_at
+            AND JSON_VALUE(l.new_data_json,'$.appointment_status_code') IN ('PENDING','REJECTED','CANCELLED')) ended;
+    IF EXISTS(SELECT 1 FROM dbo.v_port_event e
+        OUTER APPLY(SELECT TOP(1) TRY_CONVERT(datetime2,JSON_VALUE(l.new_data_json,'$.event_time')) original_time
+            FROM dbo.audit_log l WHERE l.table_name='port_event' AND l.record_id=CONVERT(varchar(100),e.event_id)
+                AND l.operation_type='INSERT' ORDER BY l.audit_id) original
+        OUTER APPLY(SELECT TOP(1) a.approved_at,a.invalidated_at FROM @approvals a
+            WHERE a.approved_at<=COALESCE(original.original_time,e.event_time) ORDER BY a.approved_at DESC) applicable
+        WHERE e.appointment_id=@appointment_id AND e.event_type_code='ANCHORAGE_ENTER'
+            AND (applicable.approved_at IS NULL OR e.event_time<applicable.approved_at
+                OR (applicable.invalidated_at IS NOT NULL AND e.event_time>=applicable.invalidated_at)))
+        THROW 52507,N'入锚更正须保留该次停留原适用批准，不能移入重审或撤销后的时段。',1;
     IF EXISTS(SELECT 1 FROM dbo.v_anchorage_queue a JOIN dbo.v_anchorage_queue b ON b.appointment_id=a.appointment_id AND a.queue_entry_id<b.queue_entry_id
         WHERE a.appointment_id=@appointment_id AND a.entered_anchorage_at<COALESCE(b.left_anchorage_at,CONVERT(datetime2,'9999-12-31'))
             AND b.entered_anchorage_at<COALESCE(a.left_anchorage_at,CONVERT(datetime2,'9999-12-31')))
@@ -307,7 +327,9 @@ BEGIN
                         WHERE p.appointment_id=@appointment_id AND r.confirmed_at IS NOT NULL
                         UNION ALL SELECT CONCAT('submitted-',a.appointment_id),'SUBMITTED',a.submitted_at,N'申请提交',NULL,NULL,NULL,NULL
                         FROM dbo.arrival_appointment a WHERE a.appointment_id=@appointment_id AND a.submitted_at IS NOT NULL
-                        UNION ALL SELECT CONCAT('reviewed-',a.appointment_id),'REVIEWED',a.reviewed_at,N'审核批准',NULL,NULL,NULL,u.display_name
+                        UNION ALL SELECT CONCAT('reviewed-',a.appointment_id),'REVIEWED',a.reviewed_at,
+                            CASE WHEN a.appointment_status_code='REJECTED' THEN N'审核驳回'
+                                WHEN a.appointment_status_code IN ('APPROVED','COMPLETED') THEN N'审核批准' ELSE N'审核完成' END,NULL,NULL,NULL,u.display_name
                         FROM dbo.arrival_appointment a LEFT JOIN dbo.user_account u ON u.user_id=a.reviewed_by WHERE a.appointment_id=@appointment_id AND a.reviewed_at IS NOT NULL
                         UNION ALL SELECT CONCAT('history-review-',l.audit_id),'REVIEWED',TRY_CONVERT(datetime2,JSON_VALUE(l.old_data_json,'$.reviewed_at')),
                             CONCAT(N'历史审核 · ',CASE JSON_VALUE(l.old_data_json,'$.appointment_status_code') WHEN 'REJECTED' THEN N'驳回' ELSE N'批准' END),NULL,NULL,NULL,u.display_name

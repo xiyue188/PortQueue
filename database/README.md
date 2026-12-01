@@ -61,6 +61,8 @@ foreach ($file in @('14_appointment_registration.sql','04_procedures.sql','19_be
 
 所有6B/6C写入共享既有调度事务锁，快照同时覆盖预约审批、计划状态和全部版本、锚泊、实际事件及更正审计。请求键与内容摘要按账号保存于追加审计；重复同内容返回原回执，异内容拒绝。回执为只读查询，并等待在途事务结束，不用未提交的404判断写入失败。登记备注可空，更正原因必填。ADMIN / DISPATCHER / RECORDER可登记与更正，REVIEWER只读。
 
+每次入锚更正按该段停留原始INSERT审计中的时间定位当时适用批准，再用预约审核和变更审计还原该次批准的失效边界。复审前已合法发生的旧停留可更正，复审后新停留不能倒移到再次批准之前，也不能借用本次到访最早的一次批准。审核时间线按实际状态展示批准或驳回，撤销后的现有审核字段用中性“审核完成”，避免把仍保留的历史审核误标为当前批准。
+
 ```powershell
 $sqlcmd = 'C:\Program Files\Microsoft SQL Server\Client SDK\ODBC\170\Tools\Binn\SQLCMD.EXE'
 & $sqlcmd -C -S '(localdb)\PortQueueDev' -i 'database\00_create_database.sql'

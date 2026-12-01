@@ -309,6 +309,49 @@ public sealed class PortOperationTests(AppointmentDatabaseFixture fixture) : ICl
     }
 
     [Theory]
+    [InlineData("REJECTED", "审核驳回")]
+    [InlineData("CANCELLED", "审核完成")]
+    public async Task ReviewedHistoricalFactsNeverMislabelRejectedOrCancelledVisitAsApproved(string status, string label)
+    {
+        var seed = await Seed(); await using var db = new SqlConnection(fixture.ConnectionString);
+        var anchor = await db.ExecuteScalarAsync<long>("SELECT TOP(1) anchorage_id FROM dbo.anchorage WHERE status_code='AVAILABLE'");
+        await AnchorStay(db, seed, anchor, At.AddHours(-4), At.AddHours(-3));
+        await db.ExecuteAsync("UPDATE dbo.arrival_appointment SET appointment_status_code=@status WHERE appointment_id=@id", new { status, id = seed.Appointment });
+        await using var factory = fixture.Factory.WithWebHostBuilder(_ => { }); var (client, _) = await Login(factory, "REVIEWER"); using var owned = client;
+        var detail = await Detail(client, seed);
+        Assert.Equal("CLOSED", detail.Visit.TaskCode);
+        Assert.Equal(label, Assert.Single(detail.Timeline, item => item.Key == "reviewed-" + seed.Appointment).Label);
+    }
+
+    [Fact]
+    public async Task EachAnchorageStayRetainsItsOwnApprovalEpisodeAcrossReapproval()
+    {
+        var seed = await Seed(); await using var db = new SqlConnection(fixture.ConnectionString);
+        var anchor = await db.ExecuteScalarAsync<long>("SELECT TOP(1) anchorage_id FROM dbo.anchorage WHERE status_code='AVAILABLE'");
+        await db.ExecuteAsync("UPDATE dbo.arrival_appointment SET reviewed_at=@at WHERE appointment_id=@id", new { at = At.UtcDateTime, id = seed.Appointment });
+        await AnchorStay(db, seed, anchor, At.AddMinutes(10), At.AddMinutes(20));
+        var first = await Event(db, seed, "ANCHORAGE_ENTER");
+        await db.ExecuteAsync("""
+            DECLARE @before nvarchar(max)=(SELECT * FROM dbo.arrival_appointment WHERE appointment_id=@id FOR JSON PATH,WITHOUT_ARRAY_WRAPPER);
+            UPDATE dbo.arrival_appointment SET appointment_status_code='PENDING',submitted_at=@pending,reviewed_at=NULL,reviewed_by=NULL WHERE appointment_id=@id;
+            INSERT dbo.audit_log(table_name,record_id,operation_type,old_data_json,new_data_json,operator_id,operated_at)
+            VALUES('arrival_appointment',CONVERT(varchar(100),@id),'UPDATE',@before,
+                JSON_MODIFY((SELECT * FROM dbo.arrival_appointment WHERE appointment_id=@id FOR JSON PATH,WITHOUT_ARRAY_WRAPPER),'$.lifecycle_action','REAPPROVE'),@actor,@pending);
+            SET @before=(SELECT * FROM dbo.arrival_appointment WHERE appointment_id=@id FOR JSON PATH,WITHOUT_ARRAY_WRAPPER);
+            UPDATE dbo.arrival_appointment SET appointment_status_code='APPROVED',reviewed_at=@approved,reviewed_by=@actor WHERE appointment_id=@id;
+            INSERT dbo.audit_log(table_name,record_id,operation_type,old_data_json,new_data_json,operator_id,operated_at)
+            VALUES('arrival_appointment',CONVERT(varchar(100),@id),'UPDATE',@before,
+                (SELECT * FROM dbo.arrival_appointment WHERE appointment_id=@id FOR JSON PATH,WITHOUT_ARRAY_WRAPPER),@actor,@approved);
+            """, new { id = seed.Appointment, actor = seed.Actor, pending = At.AddHours(1).UtcDateTime, approved = At.AddHours(2).UtcDateTime });
+        await AnchorStay(db, seed, anchor, At.AddHours(3), At.AddHours(4));
+        var second = await db.ExecuteScalarAsync<long>("SELECT MAX(event_id) FROM dbo.v_port_event WHERE appointment_id=@id AND event_type_code='ANCHORAGE_ENTER'", new { id = seed.Appointment });
+        await Rejected(db, seed, "CORRECT_TIME", At.AddMinutes(90), 52507, second);
+        await Command(db, seed, "CORRECT_TIME", At.AddMinutes(15), eventId: first);
+        await Command(db, seed, "CORRECT_TIME", At.AddMinutes(150), eventId: second);
+        Assert.Equal(At.AddMinutes(15).UtcDateTime, await db.ExecuteScalarAsync<DateTime>("SELECT event_time FROM dbo.port_event WHERE event_id=@id", new { id = first }));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task ReceiptWaitsForInFlightTransactionAndNeverWrites(bool commit)
@@ -353,6 +396,8 @@ public sealed class PortOperationTests(AppointmentDatabaseFixture fixture) : ICl
                 declared_draft_m,priority_level,appointment_status_code,submitted_at,reviewed_by,reviewed_at)
             VALUES(@tag,@call,@at,DATEADD(day,1,@at),3,8,1,'APPROVED',DATEADD(day,-3,@at),@actor,DATEADD(day,-2,@at));
             DECLARE @ap bigint=SCOPE_IDENTITY(),@revision bigint=0;
+            INSERT dbo.audit_log(table_name,record_id,operation_type,new_data_json,operator_id,operated_at)
+            VALUES('arrival_appointment',CONVERT(varchar(100),@ap),'INSERT',(SELECT * FROM dbo.arrival_appointment WHERE appointment_id=@ap FOR JSON PATH,WITHOUT_ARRAY_WRAPPER),@actor,DATEADD(day,-2,@at));
             IF @withPlan=1
             BEGIN
                 INSERT dbo.berth_plan(appointment_id,plan_status_code) VALUES(@ap,'CONFIRMED'); DECLARE @plan bigint=SCOPE_IDENTITY();
