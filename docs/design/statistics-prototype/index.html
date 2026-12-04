@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>PortQueue · 查询统计交互原型</title>
+  <meta name="description" content="第七阶段桌面交互原型；固定合成事实、浏览器内计算，不连接业务数据库。">
+  <link rel="stylesheet" href="prototype.css">
+  <script defer src="scenarios.js"></script><script defer src="metrics.js"></script><script defer src="prototype.js"></script>
+</head>
+<body>
+<!-- THESIS: 用同一批事实把趋势、资源比较和到访追溯相连，不用指标墙和长列表代替分析。
+OWN-WORLD: 沿用已确认的冰蓝玻璃外框、15.2%侧栏、系统字体、明亮蓝到深蓝与细边线。
+STORY: 选择时段→图形判断变化→选择日期/泊位/样本→查事实与执行基准→返回原筛选。
+FIRST VIEWPORT: 顶部紧凑查询与三项摘要；中部约六成高度分为主趋势和资源比较；底部次要样本明细，时间线按需展开。
+FORM: 已确认A业务任务型的统计扩展，代码原型；无新视觉方向抽签。
+FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance -->
+<a class="skip" href="#content">跳至统计图表</a>
+<div class="shell">
+  <aside class="sidebar">
+    <a class="brand" href="index.html"><span data-icon="brand"></span>PORTQUEUE</a>
+    <nav aria-label="业务导航">
+      <button data-section="总览"><span data-icon="home"></span>总览</button>
+      <button data-section="进港预约"><span data-icon="ship"></span>进港预约</button>
+      <button data-section="锚地排队"><span data-icon="anchor"></span>锚地排队</button>
+      <button data-section="泊位计划"><span data-icon="berth"></span>泊位计划</button>
+      <button data-section="进出港记录"><span data-icon="document"></span>进出港记录</button>
+      <button aria-current="page"><span data-icon="chart"></span>查询统计</button>
+    </nav>
+    <div class="port-name"><strong>上海洋山深水港</strong><span>SH–YS</span></div>
+    <button id="about" class="quiet"><span data-icon="info"></span>原型说明</button>
+  </aside>
+  <main id="content">
+    <header class="topbar"><h1>查询统计</h1><div class="segmented" role="group" aria-label="分析主题"><button data-view="waiting" aria-pressed="true">等待与泊位</button><button data-view="execution" aria-pressed="false">计划与实际</button></div><button id="definition" class="quiet"><span data-icon="info"></span>统计口径</button><button id="export" class="primary"><span data-icon="download"></span>导出明细</button></header>
+    <form id="query" class="querybar" aria-label="统计条件">
+      <div class="periods" role="group" aria-label="日期快捷选择"><button type="button" data-days="7" aria-pressed="true">近7日</button><button type="button" data-days="30" aria-pressed="false">近30日</button></div>
+      <label class="date-range"><span class="sr-only">开始日期</span><input id="from" type="date" value="2026-11-28" required aria-label="开始日期"><span>至</span><input id="to" type="date" value="2026-12-04" required aria-label="结束日期"></label>
+      <select id="ship-filter" aria-label="筛选船舶"><option value="">全部船舶</option></select>
+      <select id="berth-filter" aria-label="筛选泊位"><option value="">全部泊位</option></select>
+      <button type="submit" class="secondary">查询</button><button type="button" id="reset" class="icon" aria-label="重置统计条件"><span data-icon="refresh"></span></button>
+    </form>
+    <p id="query-error" class="query-error" role="alert" hidden></p>
+    <section class="summary" aria-label="统计摘要" id="summary"></section>
+    <div class="analysis-grid">
+      <section class="chart-panel glass" aria-labelledby="main-title">
+        <header><div><h2 id="main-title">已离锚等待</h2><span id="main-context" class="context"></span></div><div class="chart-controls"><div class="segmented small" id="wait-switch" role="group" aria-label="等待样本"><button data-wait="complete" aria-pressed="true">已离锚</button><button data-wait="active" aria-pressed="false">当前在锚</button></div><select id="unit" aria-label="等待统计单位"><option value="stay">分段等待</option><option value="visit">到访累计</option></select></div></header>
+        <div id="main-chart" class="plot" aria-label="等待趋势图"></div>
+        <footer class="chart-footer"><div id="main-legend" class="legend"></div><button id="clear-chart" class="quiet" hidden>清除图形选择 <span data-icon="close"></span></button></footer>
+      </section>
+      <section class="comparison-panel glass" aria-labelledby="comparison-title"><header><h2 id="comparison-title">泊位实际占用</h2><span id="comparison-unit" class="context">占用率</span></header><div id="comparison-chart"></div><footer id="comparison-foot" class="comparison-foot"></footer></section>
+    </div>
+    <section class="samples glass" aria-labelledby="samples-title">
+      <header><h2 id="samples-title">统计明细</h2><div id="selection" class="selection" aria-live="polite"></div><span id="sample-count"></span><button id="return-chart" class="quiet" hidden>返回全部样本</button></header>
+      <div class="table-scroll" id="sample-scroll"><table><thead id="table-head"></thead><tbody id="table-body"></tbody></table><div id="empty" class="empty" hidden></div></div>
+      <footer class="table-footer"><span id="table-unit"></span><div class="pager"><button id="prev" class="icon" aria-label="上一页统计明细"><span data-icon="left"></span></button><span id="page-range"></span><button id="next" class="icon" aria-label="下一页统计明细"><span data-icon="right"></span></button></div></footer>
+    </section>
+  </main>
+</div>
+<dialog id="visit-dialog" class="visit-dialog" aria-labelledby="visit-title">
+  <header><div><h2 id="visit-title"></h2><p id="visit-code"></p></div><button data-close class="icon" aria-label="关闭到访详情"><span data-icon="close"></span></button></header>
+  <div class="record-tabs" role="group" aria-label="到访关联记录"><button data-record="timeline" aria-pressed="true">到访时间线</button><button data-record="appointment" aria-pressed="false">预约资料</button><button data-record="plan" aria-pressed="false">执行计划</button><button data-record="events" aria-pressed="false">实际记录</button></div>
+  <div id="visit-content" class="visit-content"></div><footer><button data-close class="secondary">返回统计</button></footer>
+</dialog>
+<dialog id="definition-dialog" aria-labelledby="definition-title"><header><h2 id="definition-title">统计口径</h2><button data-close class="icon" aria-label="关闭统计口径"><span data-icon="close"></span></button></header><dl class="definitions"><dt>分段等待</dt><dd>每次入锚至离锚的时长，按离锚日统计；当前仍在锚的停留单独显示。</dd><dt>到访累计</dt><dd>同次到访所有已结束锚泊时长之和，按最后离锚日统计；两段停留之间的离锚间隔不计入。</dd><dt>实际占用率</dt><dd>实际靠泊至离泊与查询时段的交集，除以该时段已观测时长；未离泊计至观察时刻。此处没有历史停用日历，分母为日历观测时长。</dd><dt>靠泊偏差</dt><dd>实际靠泊时间减去所执行版本的计划靠泊时间；负数为提前，正数为延后。</dd><dt>按计划或提前</dt><dd>实际靠泊不晚于计划靠泊；不额外增加15分钟等容差。没有样本时显示“—”。</dd><dt>日期与下钻</dt><dd>日期按北京时间计算，包含选定结束日；当前在锚为固定观察时刻快照，只使用船舶、泊位条件。图形选择只影响下方明细与导出。</dd></dl><footer><button data-close class="primary">返回图表</button></footer></dialog>
+<dialog id="about-dialog" aria-labelledby="about-title"><header><h2 id="about-title">交互原型</h2><button data-close class="icon" aria-label="关闭原型说明"><span data-icon="close"></span></button></header><p>固定观察时刻：2026年12月4日16:00（北京时间）。66次到访为独立合成事实，图表和明细由同一份事实计算；不读取或写入正式数据库。刷新恢复原始样例。</p><p>统计页只读。关联记录在本原型内展开；侧栏可查看已选到访的对应样例，不代表正式模块接入，也不模拟登录身份。</p><label class="state-select">预览数据状态<select id="preview-state"><option value="normal">正常数据</option><option value="empty">没有样本</option><option value="error">读取失败</option></select></label><footer><button data-close class="primary">返回统计</button></footer></dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+<div class="chart-tooltip" id="chart-tooltip" role="status" hidden></div>
+</body></html>
