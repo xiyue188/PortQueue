@@ -47,9 +47,9 @@ powershell -ExecutionPolicy Bypass -File .\database\bootstrap-localdb.ps1
 
 ## 当前运行方式
 
-当前已完成 **第四阶段锚地业务（2026-11-27）**，服务上海洋山深水港（项目内部代码 SH-YS）。正式开放总览、进港预约和锚地排队：真实账号、登记提交与审核，以及完整队列、入离锚、人工预计、拖动/精确调序和到访回查均连接 SQL Server。调度员依据船方资料代为登记，审核员审批；实际入离锚也允许记录员办理。
+当前已完成 **第六阶段6A—6C（2026-12-01）**。正式开放总览、进港预约、锚地排队、泊位计划、进出港记录与真实认证，业务和数据来源均为SQL Server：登记提交与审核→按需锚泊及调序→泊位编制/确认/调整→实际进港、靠泊、离泊→事实时间更正与审计追溯。开发库保留既有场景及用户操作，数量以查询为准。
 
-泊位计划已完成 **5A—5D真实办理（2026-11-29）**：四角色可查24/48小时资源排期、完整到访清单、版本及实际占用；管理员/调度员可编制草稿、确认、拖动调整、延期和取消。拖动先预览，候选确认后才替换原安排，实际未离泊持续占用。与预约、锚地保持同次到访往返。进出港记录独立页面和查询统计仍待接入。开发库保留原场景及用户登记，数量以查询为准。
+**第七阶段查询统计现先交付[HTML交互原型](docs/design/statistics-prototype/index.html)**：可直接双击打开，离线体验等待趋势、当前等待、泊位占用、靠泊偏差、图形联查、到访时间线与CSV导出。原型使用固定合成事实，不连接数据库；正式统计SQL/API/页面尚未接入。后续按7A口径及查询→7B等待/占用可视化→7C偏差及导出推进，基础维护和最终数据整理另批验收。
 
 数据库脚本通过 SQL Server 扩展或 `sqlcmd` 执行一次即可，不需要长期占用一个终端。使用 LocalDB 时，先确认 `(localdb)\PortQueueDev` 实例处于 Running；运行时建议保留两个长期终端，若正在恢复数据库则临时使用第三个终端：
 
@@ -69,13 +69,13 @@ pnpm.cmd --dir web/port-queue-web run dev
 
 完整的文件职责、端口约定和常用验证命令见 [`docs/file-guide.md`](docs/file-guide.md) 与 [`docs/runbook.md`](docs/runbook.md)。
 
-分阶段的开发范围、验收标准和阶段门见 [`docs/stage-plans.md`](docs/stage-plans.md)。后续已选“业务任务型”：以同一次到访串联各页，详情使用时间线，泊位使用资源排期，队列与排期支持经确认的拖动；取舍见[设计说明](docs/design/post-midterm-direction.md)。[4A锚地设计](docs/stages/stage-4a-anchorage.md)已重做为[可操作原型](docs/design/anchorage-prototype/index.html)，可直接用浏览器打开，体验船舶拖动顺移、确认/取消及到访时间线。原型方向已经用户认可，完整队列与短屏问题已修复；4B—4D正式前后端和SQL已接通。[实施记录](docs/stages/stage-4-implementation.md)与[验收review](docs/reviews/2026-11-27-stage4-anchorage.md)区分原型、真实办理和未验收边界。5A—5D泊位查询与办理已验收；下一批按计划进入3D1驳回后重新申报，详见[第五阶段实施](docs/stages/stage-5-implementation.md)。
+分阶段的开发范围、验收标准和阶段门见 [`docs/stage-plans.md`](docs/stage-plans.md)。后续已选“业务任务型”：以同一次到访串联各页，详情使用时间线，泊位使用资源排期，队列与排期支持经确认的拖动；取舍见[设计说明](docs/design/post-midterm-direction.md)。[4A锚地设计](docs/stages/stage-4a-anchorage.md)已重做为[可操作原型](docs/design/anchorage-prototype/index.html)，可直接用浏览器打开，体验船舶拖动顺移、确认/取消及到访时间线。原型方向已经用户认可，完整队列与短屏问题已修复；4B—4D正式前后端和SQL已接通。[实施记录](docs/stages/stage-4-implementation.md)与[验收review](docs/reviews/2026-11-27-stage4-anchorage.md)区分原型、真实办理和未验收边界。5A—5D、3D1—3D3及6A—6C均已验收，后续批次以[阶段计划](docs/stage-plans.md)为准。
 
 阶段 2 的前后端改动、输入输出、联调过程以及教师要求的数据库展示对应关系见 [`docs/stages/stage-2-delivery-guide.md`](docs/stages/stage-2-delivery-guide.md)。
 
 业务主线、申请/计划/实际时间、六类预约状态、总览指标口径与四类角色设计见 [`docs/business-flow.md`](docs/business-flow.md)。早期查询交互设计见 [`docs/stages/stage-2-interaction-polish.md`](docs/stages/stage-2-interaction-polish.md)：真实候选搜索、页面往返保留筛选与选择、局部加载及统一桌面布局。
 
-第三阶段已推进到 **3C 预约登记与提交**。当前可在登录窗口选择管理员、调度员、审核员或记录员，初始密码统一为 `123456`，选择时自动填入；四个专用账号已在本机开发库建立，仍通过真实身份认证。仅在 Development 且显式启用时开放。操作步骤和权限见 [3B 交付说明](docs/stages/stage-3b-delivery-guide.md)，设计见 [3B 计划](docs/stages/stage-3b-review-and-usability.md)，结果见 [3B review](docs/reviews/2026-11-09-stage3b-review.md)。登记、提交和审核已形成真实闭环，操作与验收见 [3C 交付说明](docs/stages/stage-3c-delivery-guide.md)。中期范围及演示顺序保存在 [中期交付说明](docs/stages/midterm-delivery-guide.md)；后续推进以当前阶段计划为准。
+第三阶段的预约登记、提交、审核及后续重申/撤销/复审已完成。当前可在登录窗口选择管理员、调度员、审核员或记录员，初始密码统一为 `123456`，选择时自动填入；四个专用账号已在本机开发库建立，仍通过真实身份认证。仅在 Development 且显式启用时开放。操作步骤和权限见 [3B 交付说明](docs/stages/stage-3b-delivery-guide.md)，设计见 [3B 计划](docs/stages/stage-3b-review-and-usability.md)，结果见 [3B review](docs/reviews/2026-11-09-stage3b-review.md)。登记、提交和审核已形成真实闭环，操作与验收见 [3C 交付说明](docs/stages/stage-3c-delivery-guide.md)。中期范围及演示顺序保存在 [中期交付说明](docs/stages/midterm-delivery-guide.md)；后续推进以当前阶段计划为准。
 
 ## 交付要求
 
