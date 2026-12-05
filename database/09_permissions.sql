@@ -34,6 +34,10 @@ GRANT EXECUTE ON dbo.usp_operate_port_event TO portqueue_app;
 GRANT EXECUTE ON dbo.usp_get_operation_receipt TO portqueue_app;
 -- 7A：统计经同所有者只读过程计算；不为统计扩大基础表或审计字段读取。
 GRANT EXECUTE ON dbo.usp_query_statistics TO portqueue_app;
+-- 7D：仅公开三个受控入口；私有分派/快照/写入 helper 不授予应用角色。
+GRANT EXECUTE ON dbo.usp_query_reference_data TO portqueue_app;
+GRANT EXECUTE ON dbo.usp_operate_reference_data TO portqueue_app;
+GRANT EXECUTE ON dbo.usp_get_reference_receipt TO portqueue_app;
 
 -- 阶段 2 所需的预约查询：明确列授权，不向应用开放明文密码或任意全库查询。
 GRANT SELECT ON dbo.arrival_appointment(appointment_id,appointment_no,port_call_id,requested_arrival_at,
@@ -49,7 +53,7 @@ GRANT SELECT ON dbo.arrival_appointment(estimated_operation_hours,declared_draft
 GRANT SELECT ON dbo.port_call(planned_arrival_at,planned_departure_at,previous_port_id,next_port_id,cargo_teu,cargo_weight_t) TO portqueue_app;
 GRANT SELECT ON dbo.ship(ship_type_item_id,shipping_company_id,length_m,breadth_m,max_draft_m,gross_tonnage,deadweight_t) TO portqueue_app;
 GRANT SELECT ON dbo.dictionary_item(dictionary_item_id,item_name) TO portqueue_app;
-GRANT SELECT ON dbo.shipping_company(company_id,company_name) TO portqueue_app;
+GRANT SELECT ON dbo.shipping_company(company_id,company_name,status_code) TO portqueue_app;
 GRANT SELECT ON dbo.port(port_id,port_name) TO portqueue_app;
 -- 阶段3C：仍禁止直接写表，登记只授予过程；审计只暴露版本计算所需三列。
 GRANT EXECUTE ON dbo.usp_save_appointment TO portqueue_app;

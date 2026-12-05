@@ -145,8 +145,9 @@ BEGIN
                             AND JSON_VALUE(new_data_json,'$.lifecycle_action')='REAPPROVE')))
                 THROW 52106,'Requested arrival is in the past.',1;
             IF NOT EXISTS(SELECT 1 FROM dbo.ship s WITH(HOLDLOCK) JOIN dbo.dictionary_item d WITH(HOLDLOCK) ON d.dictionary_item_id=s.ship_type_item_id
-                WHERE s.ship_id=@ship AND s.status_code='ACTIVE' AND d.dictionary_type='SHIP_TYPE' AND d.is_enabled=1)
-                THROW 52107,'Ship or ship type is unavailable.',1;
+                JOIN dbo.shipping_company c WITH(HOLDLOCK) ON c.company_id=s.shipping_company_id
+                WHERE s.ship_id=@ship AND s.status_code='ACTIVE' AND d.dictionary_type='SHIP_TYPE' AND d.is_enabled=1 AND c.status_code='ACTIVE')
+                THROW 52107,'Ship, company or ship type is unavailable.',1;
             IF @draft>(SELECT max_draft_m FROM dbo.ship WHERE ship_id=@ship) THROW 52106,'Declared draft exceeds ship maximum.',1;
             IF (@previous IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.port WITH(HOLDLOCK) WHERE port_id=@previous AND status_code='ENABLED'))
                 OR (@next IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.port WITH(HOLDLOCK) WHERE port_id=@next AND status_code='ENABLED'))
