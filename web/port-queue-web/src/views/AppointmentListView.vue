@@ -14,6 +14,7 @@ import AnchorageView from './AnchorageView.vue'
 import BerthView from './BerthView.vue'
 import OperationsView from './OperationsView.vue'
 import StatisticsView from './StatisticsView.vue'
+import ReferenceDataView from './ReferenceDataView.vue'
 import { useSession } from '../composables/useSession'
 import { useOverview } from '../composables/useOverview'
 import { useAppointments } from '../composables/useAppointments'
@@ -22,8 +23,8 @@ import type { AppointmentItem, AppointmentQuery, AppointmentStatus } from '../ty
 import { formatDate, statusClass, statusLabel } from '../utils/appointmentPresentation'
 import vesselImage from '../assets/vessel-reference.png'
 
-type View = 'overview' | 'appointments' | 'queue' | 'plans' | 'events' | 'statistics'
-const viewFromHash = (): View => location.hash === '#statistics' ? 'statistics' : location.hash === '#events' ? 'events' : location.hash === '#plans' ? 'plans' : location.hash === '#queue' ? 'queue' : location.hash === '#appointments' ? 'appointments' : 'overview'
+type View = 'overview' | 'appointments' | 'queue' | 'plans' | 'events' | 'statistics' | 'reference-data'
+const viewFromHash = (): View => location.hash === '#reference-data' ? 'reference-data' : location.hash === '#statistics' ? 'statistics' : location.hash === '#events' ? 'events' : location.hash === '#plans' ? 'plans' : location.hash === '#queue' ? 'queue' : location.hash === '#appointments' ? 'appointments' : 'overview'
 const activeView = ref<View>(viewFromHash())
 const mobileMenuOpen = ref(false)
 const keyword = ref('')
@@ -35,6 +36,7 @@ const anchorageView = ref<InstanceType<typeof AnchorageView>>()
 const berthView = ref<InstanceType<typeof BerthView>>()
 const operationsView = ref<InstanceType<typeof OperationsView>>()
 const statisticsView = ref<InstanceType<typeof StatisticsView>>()
+const referenceDataView = ref<InstanceType<typeof ReferenceDataView>>()
 const list = useAppointments()
 const detail = useAppointmentSelection()
 // 审核反馈仅属于原预约；主动改变筛选或选择时不能挂到下一条记录上。
@@ -43,13 +45,14 @@ const { query, rows, totalCount, totalPages, loading, error, load, search } = li
 const selected = computed(() => detail.loading.value || detail.error.value || (detail.requestedId.value && !detail.item.value) ? undefined
   : detail.item.value ?? (error.value ? undefined : rows.value.find(row => row.appointmentId === selectedId.value) ?? rows.value[0]))
 const { overview, overviewError, overviewLoading, refreshOverview, invalidateOverview } = useOverview(computed(() => activeView.value === 'overview'))
-const title = computed(() => ({ overview:'总览', appointments:'进港预约', queue:'锚地排队', plans:'泊位计划', events:'进出港记录', statistics:'查询统计' }[activeView.value]))
+const title = computed(() => ({ overview:'总览', appointments:'进港预约', queue:'锚地排队', plans:'泊位计划', events:'进出港记录', statistics:'查询统计', 'reference-data':'基础资料' }[activeView.value]))
 const dateLabel = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
 // 清单首次加载和明确筛选后，精确读取首项；独立详情/审核结果不被列表刷新覆盖。
 watch(rows, records => {
   if (!detail.requestedId.value && records.length) detail.select(records.find(r => r.appointmentId === selectedId.value) ?? records[0]!)
 })
 async function reviewed(id: string, decision: 'APPROVED' | 'REJECTED') {
+  referenceDataView.value?.invalidate()
   statisticsView.value?.invalidate()
   anchorageView.value?.invalidate()
   berthView.value?.invalidate()
@@ -70,6 +73,7 @@ async function reconcileReview(id: string) {
   if (detail.error.value || error.value || overviewError.value) saveFeedback.value = '部分信息暂未刷新，请重试读取后再操作。'
 }
 async function registered(id: string, status: string, operation?: 'cancel' | 'change') {
+  referenceDataView.value?.invalidate()
   statisticsView.value?.invalidate()
   if (operation) anchorageView.value?.invalidate()
   berthView.value?.invalidate()
@@ -113,14 +117,20 @@ function chooseSuggestion(item: AppointmentItem) {
   detail.select(item)
   switchView('appointments')
 }
-function refresh() { if (activeView.value === 'statistics') { statisticsView.value?.refresh(); return }; if (activeView.value === 'events') { void operationsView.value?.refresh(); return };  if (activeView.value === 'queue') { void anchorageView.value?.refresh(); return }; if (activeView.value === 'plans') { void berthView.value?.refresh(); return }; detail.clear(); void refreshOverview(); if (listVisited) void load() }
+function refresh() { if (activeView.value === 'reference-data') { referenceDataView.value?.refresh(); return }; if (activeView.value === 'statistics') { statisticsView.value?.refresh(); return }; if (activeView.value === 'events') { void operationsView.value?.refresh(); return };  if (activeView.value === 'queue') { void anchorageView.value?.refresh(); return }; if (activeView.value === 'plans') { void berthView.value?.refresh(); return }; detail.clear(); void refreshOverview(); if (listVisited) void load() }
 async function openAnchorage(id: string) { switchView('queue'); await nextTick(); await anchorageView.value?.locateAppointment(id) }
 async function openBerth(id: string) { switchView('plans'); await nextTick(); await berthView.value?.locateAppointment(id) }
 async function openOperations(id: string) { switchView('events'); await nextTick(); await operationsView.value?.locateAppointment(id) }
-function operationsChanged() { statisticsView.value?.invalidate(); anchorageView.value?.invalidate(); berthView.value?.invalidate(); invalidateAppointment(); list.invalidate(); listInvalidated = true; invalidateOverview() }
+function operationsChanged() { referenceDataView.value?.invalidate(); statisticsView.value?.invalidate(); anchorageView.value?.invalidate(); berthView.value?.invalidate(); invalidateAppointment(); list.invalidate(); listInvalidated = true; invalidateOverview() }
 function invalidateAppointment() { detail.invalidate(); if (activeView.value === 'appointments') detail.retry() }
-function anchorageChanged() { statisticsView.value?.invalidate(); operationsView.value?.invalidate(); berthView.value?.invalidate(); invalidateAppointment(); void refreshOverview() }
-function berthChanged() { statisticsView.value?.invalidate(); operationsView.value?.invalidate(); anchorageView.value?.invalidate(); invalidateAppointment(); void refreshOverview() }
+function anchorageChanged() { referenceDataView.value?.invalidate(); statisticsView.value?.invalidate(); operationsView.value?.invalidate(); berthView.value?.invalidate(); invalidateAppointment(); void refreshOverview() }
+function berthChanged() { referenceDataView.value?.invalidate(); statisticsView.value?.invalidate(); operationsView.value?.invalidate(); anchorageView.value?.invalidate(); invalidateAppointment(); void refreshOverview() }
+function referenceChanged() {
+  window.dispatchEvent(new Event('portqueue:reference-data-changed'))
+  statisticsView.value?.invalidate(); operationsView.value?.invalidate(); anchorageView.value?.invalidate(); berthView.value?.invalidate()
+  list.invalidate(); listInvalidated = true; detail.invalidate(); invalidateOverview()
+  if (activeView.value === 'appointments') { ensureList(); detail.retry() }
+}
 function reset() { detail.clear(); keyword.value = ''; void search('', '') }
 function clearKeyword() { detail.clear(); keyword.value = ''; void search('', (list.pendingQuery.value ?? query.value).status) }
 function filterStatus(status: AppointmentStatus | '') { detail.clear(); void search((list.pendingQuery.value ?? query.value).keyword, status) }
@@ -150,6 +160,7 @@ onScopeDispose(() => window.removeEventListener('popstate', historyChange))
         <button :aria-current="activeView === 'plans' ? 'page' : undefined" @click="switchView('plans')"><PortIcon name="berth" /><span>泊位计划</span></button>
         <button :aria-current="activeView === 'events' ? 'page' : undefined" @click="switchView('events')"><PortIcon name="document"/><span>进出港记录</span></button>
         <button :aria-current="activeView === 'statistics' ? 'page' : undefined" @click="switchView('statistics')"><PortIcon name="chart" /><span>查询统计</span></button>
+        <button v-if="accountSession.session.value?.user?.roleCode === 'ADMIN'" :aria-current="activeView === 'reference-data' ? 'page' : undefined" @click="switchView('reference-data')"><PortIcon name="document" /><span>基础资料</span></button>
       </nav>
       <div class="sidebar-bottom">
         <SessionAccount :account-session="accountSession" />
@@ -218,6 +229,7 @@ onScopeDispose(() => window.removeEventListener('popstate', historyChange))
       <BerthView ref="berthView" :active="activeView === 'plans'" :account-session="accountSession" @appointment="openEvent" @anchorage="openAnchorage" @operations="openOperations" @changed="berthChanged" />
       <OperationsView ref="operationsView" :active="activeView === 'events'" :account-session="accountSession" @appointment="openEvent" @anchorage="openAnchorage" @berth="openBerth" @changed="operationsChanged" />
       <StatisticsView ref="statisticsView" :active="activeView === 'statistics'" :account-session="accountSession" @appointment="openEvent" @anchorage="openAnchorage" @berth="openBerth" @operations="openOperations" />
+      <ReferenceDataView ref="referenceDataView" :active="activeView === 'reference-data'" :account-session="accountSession" @appointment="openEvent" @changed="referenceChanged" />
     </main>
   </div>
 </template>

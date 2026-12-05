@@ -39,7 +39,9 @@ function keydown(event: KeyboardEvent) {
   if (event.key === 'Enter' && open.value) { event.preventDefault(); if (items.value[active.value]) choose(items.value[active.value]!) }
 }
 function leave(event: FocusEvent) { if (!host.value?.contains(event.relatedTarget as Node)) open.value = false }
-onScopeDispose(() => { sequence++; controller?.abort(); clearTimeout(timer) })
+function invalidate() { sequence++; controller?.abort(); clearTimeout(timer); loading.value = false; items.value = []; total.value = 0; if (open.value) void load(query, 1) }
+window.addEventListener('portqueue:reference-data-changed', invalidate)
+onScopeDispose(() => { sequence++; controller?.abort(); clearTimeout(timer); window.removeEventListener('portqueue:reference-data-changed', invalidate) })
 </script>
 <template>
   <div ref="host" class="reference-select" @focusout="leave">

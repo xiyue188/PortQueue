@@ -1,0 +1,54 @@
+<script setup lang="ts">
+import { computed, onScopeDispose, ref, watch } from 'vue'
+import type { SessionClient } from '../composables/useSession'
+import { useReferenceData } from '../composables/useReferenceData'
+import { fetchReferenceReceipt, ReferenceError } from '../api/referenceData'
+import type { ReferenceKind, ReferenceReceipt } from '../types/referenceData'
+import { schemaFor, statusName } from '../utils/referenceDataSchema'
+import ReferenceDetail from '../components/reference-data/ReferenceDetail.vue'
+import ReferenceEditor from '../components/reference-data/ReferenceEditor.vue'
+import ReferencePicker from '../components/reference-data/ReferencePicker.vue'
+import '../styles/reference-data.css'
+const props = defineProps<{ active: boolean; accountSession: SessionClient }>()
+const emit = defineEmits<{ changed: []; appointment: [id: string] }>()
+const data = useReferenceData(computed(() => props.active), props.accountSession)
+const { kind, state, detail, loading, detailLoading, error, detailError, allowed } = data
+const editor = ref<InstanceType<typeof ReferenceEditor>>(), keyword = ref(''), status = ref(''), parentId = ref(''), parentName = ref(''), feedback = ref(''), unknownKey = ref(''), receiptBusy = ref(false), receiptError = ref('')
+const schema = computed(() => schemaFor(kind.value)), pages = computed(() => Math.max(1, Math.ceil(state.value.total / state.value.query.pageSize)))
+let receiptController: AbortController | undefined, receiptSequence = 0
+watch(kind, () => { keyword.value = state.value.query.keyword; status.value = state.value.query.status; parentId.value = state.value.query.parentId; parentName.value = ''; feedback.value = '' })
+function submit() { void data.load({ keyword: keyword.value.trim(), status: status.value, parentId: parentId.value, page: 1, pageSize: 20 }) }
+function reset() { keyword.value = ''; status.value = ''; parentId.value = ''; parentName.value = ''; submit() }
+function changed(receipt: ReferenceReceipt) { unknownKey.value = ''; kind.value = receipt.kind; feedback.value = '资料已保存。'; emit('changed'); state.value.selectedId = receipt.id; data.invalidate() }
+async function unauthorized() { unknownKey.value = ''; editor.value?.close(); data.clear(); await props.accountSession.refresh() }
+function unknown(key: string) { unknownKey.value = key; receiptError.value = ''; feedback.value = '' }
+async function reconcile() {
+  receiptController?.abort(); receiptController = new AbortController(); const current = ++receiptSequence; receiptBusy.value = true; receiptError.value = ''
+  try { const receipt = await fetchReferenceReceipt(unknownKey.value, receiptController.signal); if (current === receiptSequence) changed(receipt) }
+  catch (failure) { if (current !== receiptSequence) return; if (failure instanceof ReferenceError && [401,403].includes(failure.status)) await unauthorized(); else receiptError.value = failure instanceof ReferenceError && failure.status === 404 ? '尚未找到办理回执。请稍后再核对，不要重复提交。' : '暂未读到办理结果，请重试核对。' }
+  finally { if (current === receiptSequence) receiptBusy.value = false }
+}
+async function linked(target: ReferenceKind, id: string) { kind.value = target; await Promise.resolve(); void data.select(id) }
+watch(() => props.accountSession.session.value?.user, () => { receiptSequence++; receiptController?.abort(); unknownKey.value = ''; receiptError.value = ''; feedback.value = ''; receiptBusy.value = false })
+watch(() => props.active, active => { if (!active) { receiptSequence++; receiptController?.abort(); receiptBusy.value = false; editor.value?.close() } })
+onScopeDispose(() => { receiptSequence++; receiptController?.abort() })
+defineExpose({ refresh: data.refresh, invalidate: data.invalidate })
+</script>
+<template>
+  <section class="view-pane rd-view" :hidden="!active" aria-label="基础资料工作区">
+    <div v-if="!allowed" class="glass-panel rd-access" role="status"><h2>{{ accountSession.session.value?.user ? '无管理权限' : '请先登录' }}</h2><p>{{ accountSession.session.value?.user ? '基础资料由管理员维护。' : '请通过左下角账号区登录管理员账号。' }}</p></div>
+    <template v-else>
+      <header class="rd-toolbar"><div class="rd-group-tabs" role="group" aria-label="资料分组"><button aria-pressed="true">船舶与公司</button></div><div class="rd-kind-tabs" role="group" aria-label="资料分类"><button v-for="tab in (['ships','companies'] as const)" :key="tab" :aria-pressed="kind === tab" @click="kind = tab">{{ schemaFor(tab).label }}</button></div><button class="rd-primary" :disabled="!!unknownKey" @click="editor?.open('CREATE')">新增{{ schema.label }}</button></header>
+      <div v-if="unknownKey" class="rd-unknown" role="status"><div><strong>保存结果待核对</strong><p>可继续浏览或离开本页，返回后使用原请求核对。</p><p v-if="receiptError" role="alert">{{ receiptError }}</p></div><button class="rd-primary" :disabled="receiptBusy" @click="reconcile">{{ receiptBusy ? '正在核对…' : '核对结果' }}</button></div>
+      <p v-if="feedback" class="rd-feedback" role="status">{{ feedback }}<span v-if="error || detailError">保存已完成，部分内容读取失败，请刷新资料。</span></p>
+      <form class="rd-query" role="search" aria-label="资料查询" @submit.prevent="submit"><input v-model="keyword" type="search" aria-label="资料关键词" :placeholder="schema.keyword" maxlength="150" /><ReferencePicker v-if="schema.parent" v-model="parentId" :kind="schema.parent.kind" :label="`筛选${schema.parent.label}`" :initial-name="parentName" status="" @selected="row => parentName = row.name" /><select v-model="status" aria-label="筛选资料状态"><option value="">全部状态</option><option v-for="option in schema.statuses" :key="option.code" :value="option.code">{{ option.name }}</option></select><button class="rd-secondary" type="submit">查询</button><button class="rd-quiet" type="button" @click="reset">重置</button></form>
+      <div class="rd-workspace"><section class="rd-directory glass-panel" :aria-busy="loading" aria-label="资料目录"><header><h2>{{ schema.label }}名录</h2><span>{{ state.total }} 条</span><button v-if="state.query.keyword" class="rd-query-chip" :title="state.query.keyword" @click="keyword = ''; submit()">{{ state.query.keyword }} ×</button></header>
+        <div class="rd-table-scroll"><p v-if="loading" class="rd-loading" role="status">正在更新目录…</p><div v-if="error" class="rd-empty"><p role="alert">{{ error }}</p><button class="rd-secondary" @click="data.load()">重试读取</button></div><table v-else><thead><tr><th>{{ schema.label }}</th><th>{{ kind === 'ships' ? '船型 / 船公司' : '联系人' }}</th><th>状态</th></tr></thead><tbody><tr v-for="row in state.rows" :key="row.id" :class="{ selected: state.selectedId === row.id }"><td><button class="rd-row-name" :title="row.name" @click="data.select(row.id)">{{ row.name }}</button><small>{{ row.code }}</small></td><td><template v-if="kind === 'ships'"><span>{{ row.fields.shipTypeName || '—' }}</span><small>{{ row.fields.shippingCompanyName || '—' }}</small></template><template v-else>{{ row.fields.contactName || '—' }}<small>{{ row.fields.contactPhone || '—' }}</small></template></td><td><span class="rd-status" :class="{ disabled: row.status === 'DISABLED' }">{{ statusName(kind, row.status) }}</span></td></tr></tbody></table><p v-if="!loading && !error && !state.rows.length" class="rd-empty">没有符合条件的{{ schema.label }}</p></div>
+        <footer class="rd-pager"><span>第 {{ state.query.page }} / {{ pages }} 页 · 共 {{ state.total }} 条</span><div><button class="rd-quiet" :disabled="loading || state.query.page <= 1" @click="data.load({ ...state.query, page: state.query.page - 1 })">上一页</button><button class="rd-quiet" :disabled="loading || state.query.page >= pages" @click="data.load({ ...state.query, page: state.query.page + 1 })">下一页</button></div></footer>
+      </section>
+      <ReferenceDetail :kind="kind" :detail="detail" :loading="detailLoading" :error="detailError" @retry="data.select(state.selectedId)" @edit="!unknownKey && editor?.open('UPDATE', detail)" @status="!unknownKey && editor?.open('SET_STATUS', detail)" @reset-password="!unknownKey && editor?.open('RESET_PASSWORD', detail)" @appointment="id => emit('appointment', id)" @linked="linked" />
+      </div>
+      <ReferenceEditor ref="editor" :kind="kind" :session="accountSession" @saved="changed" @unknown="unknown" @reload="data.invalidate" @unauthorized="unauthorized" />
+    </template>
+  </section>
+</template>

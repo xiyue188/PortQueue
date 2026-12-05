@@ -1,0 +1,44 @@
+import { computed, onScopeDispose, reactive, ref, watch, type ComputedRef } from 'vue'
+import { fetchReferenceDetail, fetchReferencePage, ReferenceError } from '../api/referenceData'
+import type { SessionClient } from './useSession'
+import { referenceKinds, type ReferenceDetail, type ReferenceKind, type ReferenceQuery, type ReferenceRecord } from '../types/referenceData'
+export function useReferenceData(active: ComputedRef<boolean>, session: SessionClient) {
+  const kind = ref<ReferenceKind>('ships')
+  const states = reactive(Object.fromEntries(referenceKinds.map(k => [k, { query: { keyword: '', status: '', parentId: '', page: 1, pageSize: 20 }, pending: null, rows: [], total: 0, selectedId: '', stale: true }])) as unknown as Record<ReferenceKind, { query: ReferenceQuery; pending: ReferenceQuery | null; rows: ReferenceRecord[]; total: number; selectedId: string; stale: boolean }>)
+  const state = computed(() => states[kind.value]), detail = ref<ReferenceDetail>(), loading = ref(false), detailLoading = ref(false), error = ref(''), detailError = ref('')
+  const allowed = computed(() => session.session.value?.user?.roleCode === 'ADMIN')
+  let sequence = 0, detailSequence = 0, listController: AbortController | undefined, detailController: AbortController | undefined
+  function stop() { sequence++; detailSequence++; listController?.abort(); detailController?.abort(); loading.value = false; detailLoading.value = false }
+  async function unauthorized(failure: unknown) { if (failure instanceof ReferenceError && failure.status === 401) { clear(); await session.refresh() } }
+  async function load(next = { ...(state.value.pending ?? state.value.query) }) {
+    if (!active.value || !allowed.value || document.hidden) return
+    listController?.abort(); const request = new AbortController(); listController = request; const current = ++sequence, targetKind = kind.value, target = states[targetKind]
+    target.pending = { ...next }; loading.value = true; error.value = ''
+    try {
+      const page = await fetchReferencePage(targetKind, next, request.signal)
+      if (current !== sequence) return
+      target.query = { ...next }; target.pending = null; target.rows = page.items; target.total = page.totalCount; target.stale = false
+      if (!target.selectedId && page.items[0]) { target.selectedId = page.items[0].id; void select(target.selectedId) }
+    } catch (failure) {
+      if (current !== sequence) return
+      target.rows = []; target.total = 0; target.stale = true; error.value = failure instanceof Error ? failure.message : '读取失败，请重试。'; await unauthorized(failure)
+    } finally { if (current === sequence) loading.value = false }
+  }
+  async function select(id: string) {
+    detailController?.abort(); const request = new AbortController(); detailController = request; const current = ++detailSequence, targetKind = kind.value
+    state.value.selectedId = id; detail.value = undefined; detailError.value = ''; detailLoading.value = true
+    try { const result = await fetchReferenceDetail(targetKind, id, request.signal); if (current === detailSequence) detail.value = result }
+    catch (failure) { if (current === detailSequence) { detailError.value = failure instanceof Error ? failure.message : '详情读取失败。'; await unauthorized(failure) } }
+    finally { if (current === detailSequence) detailLoading.value = false }
+  }
+  function clear() { stop(); detail.value = undefined; error.value = ''; detailError.value = ''; for (const k of referenceKinds) { states[k].rows = []; states[k].total = 0; states[k].stale = true; states[k].selectedId = '' } }
+  function invalidate() { stop(); for (const k of referenceKinds) states[k].stale = true; detail.value = undefined; if (active.value && allowed.value && !document.hidden) { void load(); if (state.value.selectedId) void select(state.value.selectedId) } }
+  function resume() { if (active.value && allowed.value && !document.hidden) { if (state.value.stale || state.value.pending) void load(); if (state.value.selectedId && !detail.value) void select(state.value.selectedId) } else stop() }
+  watch([active, allowed], resume, { immediate: true })
+  watch(() => session.session.value?.user?.userId, () => { clear(); resume() })
+  watch(kind, () => { stop(); detail.value = undefined; error.value = ''; detailError.value = ''; resume() })
+  document.addEventListener('visibilitychange', resume)
+  onScopeDispose(() => { stop(); document.removeEventListener('visibilitychange', resume) })
+  return { kind, state, detail, loading, detailLoading, error, detailError, allowed, load, select, clear, invalidate, refresh: invalidate }
+}
+
