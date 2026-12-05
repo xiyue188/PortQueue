@@ -10,12 +10,12 @@
 6. `04_procedures.sql`：创建预约审核、队列调序、计划版本、计划确认、锚地事件、实际进港和靠离泊过程。
 7. `14_appointment_registration.sql`：创建登记、草稿编辑、提交、驳回更正重申及受控申报历史查询（增量文件，须先于权限脚本）。
 8. `19_berth_operations.sql`：创建泊位草稿、确认、调整/延期/取消事务及原请求核对过程；必须在04之后、09之前执行。
-9. `22_appointment_lifecycle.sql`：创建关联影响查询、预约撤销与条件变更事务、只读操作回执；随后执行 `23_port_operations.sql` 创建实际作业查询、登记、更正与回执，均先于09授权。
+9. `22_appointment_lifecycle.sql`：创建关联影响查询、预约撤销与条件变更事务、只读操作回执；随后执行 `23_port_operations.sql` 创建实际作业查询、登记、更正与回执，再执行 `24_statistics.sql` 创建正式统计只读过程，均先于09授权。
 10. `05_seed_reference.sql`：写入可重复执行的角色、字典和参考设施；不重新启用已停用字典项。
 11. `15_yangshan_reference.sql`：新库确认主港资料；已有旧场景库使用文末单独升级顺序。
 12. `09_permissions.sql`：创建应用最小权限角色和无登录验证用户。
 13. `10_seed_demo.sql`：按需加载原五条流程样例，同时识别整理后的业务编号，重跑不会复制旧样例；不由启动脚本自动装载。
-14. `11_statistics.sql`：按明确口径执行统计查询，不新增持久化指标关系。
+14. `11_statistics.sql`：早期口径演算示例，保留供历史核对；正式页面和导出统一使用24的过程，不能以11替代正式统计。
 15. `12_refresh_sample_labels.sql`：整理原五条样例的编号、船名、IMO 和旧审核文案，保留关联及业务事实，追加修改快照。
 16. `13_seed_port_scenarios.sql`：按需增加 48 条合成场景，覆盖六种预约状态、锚地等待、确认计划和已完成作业；重跑跳过已存在编号。
 
@@ -23,15 +23,17 @@
 
 `01_schema.sql` 是空数据库的一次性建表脚本。对已经存在业务表的 `PortQueue` 再次执行时，脚本会在第一张表之前给出一条明确提示并停止，不会重复建表。已有数据库的对象更新请执行下方“当前已有库增量部署”中的增量脚本；查看当前结构请执行 `06_smoke_tests.sql`，不要把 `01_schema.sql` 当作日常启动或升级命令。
 
-如果不确定本机 LocalDB 实例是否存在，优先执行仓库内的 `bootstrap-localdb.ps1`。它会检查并启动 `PortQueueDev`，只有数据库及旧 MDF/LDF 都不存在时才按上述依赖部署结构、14/16/19/22/23过程、05/15参考资料和09权限。已有库或安全挂接的旧库只检查，不自动迁移资料、改号或更新过程；兼容识别8、9、11、12、15和20个过程，并提示旧库显式升级。完整当前验收要求20个过程，不能把引导脚本兼容旧库等同于最新业务已部署。
+如果不确定本机 LocalDB 实例是否存在，优先执行仓库内的 `bootstrap-localdb.ps1`。它会检查并启动 `PortQueueDev`，只有数据库及旧 MDF/LDF 都不存在时才按上述依赖部署结构、14/16/19/22/23/24过程、05/15参考资料和09权限。已有库或安全挂接的旧库只检查，不自动迁移资料、改号或更新过程；兼容识别8、9、11、12、15、20和21个过程，并提示旧库显式升级。完整当前验收要求21个过程，不能把引导脚本兼容旧库等同于最新业务已部署。
 
 ## 当前已有库增量部署
 
-已有第四阶段库按 **14 → 04 → 19 → 22 → 23 → 09 → 20** 显式升级，再更新并重启API。14和04使用`CREATE OR ALTER`，19创建或更新泊位事务与请求核对过程，09调整最小授权；不会重建关系、清空记录或重新装载场景。更早的库须先补齐16增量列和主港参考资料。当前对象基线为21表、3视图、20过程、8表级触发器、3个内联表值函数。
+当前 `09_permissions.sql` 包含统计授权，必须先部署 `24_statistics.sql`。下方各阶段记录保留当时变更背景；升级到当前版本统一遵循本节完整顺序，已有第六阶段库只需按下一节统计增量办理。
+
+已有第四阶段库按 **14 → 04 → 19 → 22 → 23 → 24 → 09 → 20** 显式升级，再更新并重启API。14和04使用`CREATE OR ALTER`，19创建或更新泊位事务与请求核对过程，24创建只读统计，09调整最小授权；不会重建关系、清空记录或重新装载场景。更早的库须先补齐16增量列和主港参考资料。当前对象基线为21表、3视图、21过程、8表级触发器、3个内联表值函数。
 
 ```powershell
 $sqlcmd = 'C:\Program Files\Microsoft SQL Server\Client SDK\ODBC\170\Tools\Binn\SQLCMD.EXE'
-foreach ($file in @('14_appointment_registration.sql','04_procedures.sql','19_berth_operations.sql','22_appointment_lifecycle.sql','23_port_operations.sql','09_permissions.sql','20_business_numbers.sql','06_smoke_tests.sql')) {
+foreach ($file in @('14_appointment_registration.sql','04_procedures.sql','19_berth_operations.sql','22_appointment_lifecycle.sql','23_port_operations.sql','24_statistics.sql','09_permissions.sql','20_business_numbers.sql','06_smoke_tests.sql')) {
     & $sqlcmd -S '(localdb)\PortQueueDev' -E -C -b -f 65001 -i (Join-Path 'database' $file)
     if ($LASTEXITCODE -ne 0) { throw "Database upgrade failed: $file" }
 }
@@ -40,6 +42,26 @@ foreach ($file in @('14_appointment_registration.sql','04_procedures.sql','19_be
 20只整理有原创建审计证明的旧UUID业务编号。有待整理记录时需要已有启用的ADMIN账号记录改号审计（优先`demo.admin`）；脚本不创建账号、不设置密码。新库由14直接生成新号，无需运行20。实际改号追加前后快照、原因及批次，保留主外键、状态、计划/实际时间与原审计；人工自定义编号保留，重跑无重复修改。
 
 预约号与到访号分别形如`PQ-20261129-000072`、`PC-20261129-000071`，日期为首次登记的上海日期，末段为至少六位的完整主键。UUID仅用于原请求核对，保存在首次登记审计中，不再用于页面展示。旧请求即使已改号仍定位原预约，17/18场景脚本也按原请求审计识别来源，不依赖展示编号。
+
+### 第七阶段统计增量
+
+已有第六阶段库按 **24 → 09 → 06** 显式执行，然后构建并重启API。不重建21张表、3个视图，不写入或整理业务事实。24只新增 `usp_query_statistics`，完整对象数为21表、3视图、21过程、8表级触发器、3个内联表值函数；应用角色只增加此过程的EXECUTE，不增加原始事实或审计列权限。引导脚本对已有库仍只读检查，不自动升级。
+
+```powershell
+$sqlcmd = 'C:\Program Files\Microsoft SQL Server\Client SDK\ODBC\170\Tools\Binn\SQLCMD.EXE'
+foreach ($file in @('24_statistics.sql','09_permissions.sql','06_smoke_tests.sql')) {
+    & $sqlcmd -S '(localdb)\PortQueueDev' -E -C -b -f 65001 -i (Join-Path 'database' $file)
+    if ($LASTEXITCODE -ne 0) { throw "Statistics upgrade failed: $file" }
+}
+```
+
+查询参数 `@from` / `@to` 是含首尾的北京时间日期，最多366日；过程转成UTC半开区间。`@as_of` 固定同一观察时刻，普通HTTP查询由服务器确定，导出仅用于重算同一报告。离锚分段按实际离锚日归组，到访累计只对全部已离锚段求和、排除间隔；当前等待单列快照，不套离锚日期。直进不补零等待样本，无样本均值为NULL，真正零分钟仍是有效样本。
+
+泊位占用取实际靠泊至实际离泊或观察时刻与查询区间的交集，保留样本原事实端点；不按计划结束释放。泊位分母是所选本港资源的日历观测秒数，包含历史停用资源，未记录维护历史，不能称作设备可用率。偏差为实际靠泊减固定执行版本的计划靠泊；不晚于计划即按时，不另设容差。后续候选或延期不改历史基准，事件时间正式更正后重新计算。状态按预约当前状态筛选，不筛状态时保留撤销、重审后的既有事实。
+
+过程与写入共用 `PortQueue.Schedule` 事务锁，构建完整JSON后先提交再返回；参数错误52601，业务忙52602。JSON内主外键为十进制文本，时间含UTC偏移（SQL Server可能规范输出Z），全部数组固定输出[]，Snapshot留空供API对原JSON计算SHA-256。正常查询、详情追溯和CSV的一致性由同一统计契约验收。
+
+`StatisticsSqlTests` 在随机独立库用真实事件过程建立固定历史小样本，核对手算、边界、最小权限和对象数量。该核验不操作用户 `PortQueue` 库；API、浏览器和视觉验收分别记录，不能由SQL通过替代。
 
 ### 第五阶段收口与3D1升级
 
@@ -97,7 +119,7 @@ SQL 文件按 UTF-8 保存。通过 Windows ODBC 版 `sqlcmd` 执行含中文脚
 
 ```powershell
 $sqlcmd = 'C:\Program Files\Microsoft SQL Server\Client SDK\ODBC\170\Tools\Binn\SQLCMD.EXE'
-foreach ($file in @('03_triggers.sql','16_anchorage_operations.sql','04_procedures.sql','14_appointment_registration.sql','19_berth_operations.sql','22_appointment_lifecycle.sql','23_port_operations.sql','15_yangshan_reference.sql','05_seed_reference.sql','09_permissions.sql')) {
+foreach ($file in @('03_triggers.sql','16_anchorage_operations.sql','04_procedures.sql','14_appointment_registration.sql','19_berth_operations.sql','22_appointment_lifecycle.sql','23_port_operations.sql','24_statistics.sql','15_yangshan_reference.sql','05_seed_reference.sql','09_permissions.sql')) {
     & $sqlcmd -S '(localdb)\PortQueueDev' -E -C -b -f 65001 -i (Join-Path 'database' $file)
     if ($LASTEXITCODE -ne 0) { throw "Database deployment failed: $file" }
 }

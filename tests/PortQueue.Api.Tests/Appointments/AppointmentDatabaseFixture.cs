@@ -39,7 +39,7 @@ public sealed class AppointmentDatabaseFixture : IAsyncLifetime
             var root = FindRepository();
             foreach (var file in new[] { "00_create_database.sql", "01_schema.sql", "02_views.sql",
                          "03_triggers.sql", "16_anchorage_operations.sql", "04_procedures.sql", "14_appointment_registration.sql", "05_seed_reference.sql",
-                         "19_berth_operations.sql", "22_appointment_lifecycle.sql", "23_port_operations.sql", "09_permissions.sql", "10_seed_demo.sql" })
+                         "19_berth_operations.sql", "22_appointment_lifecycle.sql", "23_port_operations.sql", "24_statistics.sql", "09_permissions.sql", "10_seed_demo.sql" })
             {
                 var sql = (await File.ReadAllTextAsync(Path.Combine(root, "database", file)))
                     .Replace("[PortQueue]", $"[{_databaseName}]", StringComparison.Ordinal)

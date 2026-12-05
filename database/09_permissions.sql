@@ -32,6 +32,8 @@ REVOKE EXECUTE ON dbo.usp_record_berth_event FROM portqueue_app;
 GRANT EXECUTE ON dbo.usp_query_operations TO portqueue_app;
 GRANT EXECUTE ON dbo.usp_operate_port_event TO portqueue_app;
 GRANT EXECUTE ON dbo.usp_get_operation_receipt TO portqueue_app;
+-- 7A：统计经同所有者只读过程计算；不为统计扩大基础表或审计字段读取。
+GRANT EXECUTE ON dbo.usp_query_statistics TO portqueue_app;
 
 -- 阶段 2 所需的预约查询：明确列授权，不向应用开放明文密码或任意全库查询。
 GRANT SELECT ON dbo.arrival_appointment(appointment_id,appointment_no,port_call_id,requested_arrival_at,
