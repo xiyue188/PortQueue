@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="PortQueue船舶与公司资料交互原型，独立内存样本，不连接业务数据库。">
+  <title>PortQueue · 基础资料交互原型</title>
+  <link rel="stylesheet" href="prototype.css">
+  <script defer src="scenarios.js"></script>
+  <script defer src="prototype.js"></script>
+</head>
+<body>
+<!-- THESIS: 资料维护围绕“可选用、可核对、可保护历史”组织，而非新增业务大屏。
+OWN-WORLD: 继承已确认冰蓝工作台、15.2%侧栏、深蓝动作、系统字体与细边线。
+STORY: 公司登记→船舶建档→预约可选；修改和启停先核对关联业务。
+FIRST VIEWPORT: 完整分页的资料目录与图文档案并列，编辑和差异预览按需展开。
+FORM: 已有7D1标准表单计划的局部扩展；样本独立，不实现真实认证或写入。 -->
+<a class="skip" href="#workspace">跳至资料目录</a>
+<div class="shell">
+  <aside class="sidebar">
+    <a href="index.html" class="brand"><span data-icon="brand"></span>PORTQUEUE</a>
+    <nav aria-label="业务导航">
+      <button data-nav="总览"><span data-icon="home"></span>总览</button>
+      <button data-nav="进港预约"><span data-icon="ship"></span>进港预约</button>
+      <button data-nav="锚地排队"><span data-icon="anchor"></span>锚地排队</button>
+      <button data-nav="泊位计划"><span data-icon="berth"></span>泊位计划</button>
+      <button data-nav="进出港记录"><span data-icon="document"></span>进出港记录</button>
+      <button data-nav="查询统计"><span data-icon="chart"></span>查询统计</button>
+      <button aria-current="page"><span data-icon="folder"></span>基础资料</button>
+    </nav>
+    <div class="port-name"><strong>上海洋山深水港</strong><span>SH–YS</span></div>
+    <button id="about" class="quiet"><span data-icon="info"></span>原型说明</button>
+  </aside>
+  <main>
+    <header class="topbar">
+      <h1>基础资料</h1>
+      <div class="segmented" role="group" aria-label="资料分类"><button data-tab="ships" aria-pressed="true">船舶</button><button data-tab="companies" aria-pressed="false">船公司</button></div>
+      <button id="booking-options" class="quiet"><span data-icon="ship"></span>预约可选船舶</button>
+      <button id="create" class="primary"><span data-icon="plus"></span><span>新增船舶</span></button>
+    </header>
+    <form id="search" class="querybar" role="search" aria-label="资料查询">
+      <label class="search-field"><span data-icon="search"></span><input id="keyword" type="search" maxlength="150" aria-label="资料关键词" placeholder="船名、IMO、MMSI"><button type="button" class="icon" id="clear-keyword" aria-label="清除关键词" hidden><span data-icon="close"></span></button></label>
+      <select id="company-filter" aria-label="筛选船公司"><option value="">全部船公司</option></select>
+      <select id="status-filter" aria-label="筛选资料状态"><option value="">全部状态</option><option value="ACTIVE">启用</option><option value="DISABLED">停用</option></select>
+      <button type="submit" class="secondary">查询</button>
+      <button type="button" id="reset" class="icon" aria-label="重置资料条件"><span data-icon="refresh"></span></button>
+    </form>
+    <div id="workspace" class="workspace">
+      <section class="directory glass" aria-labelledby="directory-title">
+        <header><h2 id="directory-title">船舶名录</h2><span id="result-count"></span><button id="active-query" class="query-chip" hidden aria-label="清除已应用关键词"></button></header>
+        <div class="table-scroll" id="table-scroll"><table><thead id="table-head"></thead><tbody id="table-body"></tbody></table><div class="empty" id="empty" hidden></div></div>
+        <footer class="pager"><span id="page-range"></span><div><button id="prev" class="icon" aria-label="上一页资料"><span data-icon="left"></span></button><button id="next" class="icon" aria-label="下一页资料"><span data-icon="right"></span></button></div></footer>
+      </section>
+      <section id="detail" class="detail glass" aria-label="所选资料详情"></section>
+    </div>
+  </main>
+</div>
+
+<dialog id="editor" aria-labelledby="editor-title">
+  <header><div><h2 id="editor-title"></h2><p id="editor-context"></p></div><button id="close-editor" class="icon" aria-label="关闭资料编辑"><span data-icon="close"></span></button></header>
+  <form id="edit-form" novalidate><div id="fields" class="form-grid"></div><p id="form-error" class="error" role="alert" hidden></p><footer><button type="button" id="cancel-edit" class="secondary">取消</button><button type="submit" class="primary">核对资料<span data-icon="arrow"></span></button></footer></form>
+  <section id="preview" hidden aria-label="资料变更预览"><table class="changes"><thead><tr><th>字段</th><th>原资料</th><th>本次资料</th></tr></thead><tbody id="change-rows"></tbody></table><p id="preview-impact" class="impact"></p><footer><button id="back-edit" class="secondary">返回编辑</button><button id="save" class="primary">确认保存</button></footer></section>
+</dialog>
+<dialog id="discard" class="compact" aria-labelledby="discard-title"><header><h2 id="discard-title">放弃本次修改？</h2></header><p>尚未保存的内容将被清除。</p><footer><button id="keep-editing" class="secondary">继续编辑</button><button id="discard-edit" class="primary">放弃修改</button></footer></dialog>
+<dialog id="status-dialog" class="compact" aria-labelledby="status-title"><header><h2 id="status-title"></h2><button data-close class="icon" aria-label="关闭状态确认"><span data-icon="close"></span></button></header><div id="status-impact"></div><label id="reason-label" class="field">办理原因<textarea id="status-reason" rows="2" maxlength="200"></textarea></label><p id="status-error" class="error" role="alert" hidden></p><footer><button data-close class="secondary">返回资料</button><button id="confirm-status" class="primary">确认停用</button></footer></dialog>
+<dialog id="options-dialog" aria-labelledby="options-title"><header><h2 id="options-title">预约船舶选择</h2><button data-close class="icon" aria-label="关闭预约候选"><span data-icon="close"></span></button></header><label class="search-field"><span data-icon="search"></span><input id="option-keyword" type="search" placeholder="输入船名或标识" aria-label="查找可选船舶"></label><div id="option-list" class="option-list"></div><p id="option-selected" class="selection" role="status"></p><footer><button data-close class="primary">返回资料</button></footer></dialog>
+<dialog id="record-dialog" aria-labelledby="record-title"><header><h2 id="record-title">关联业务</h2><button data-close class="icon" aria-label="关闭关联业务"><span data-icon="close"></span></button></header><div id="record-content"></div><footer><button data-close class="primary">返回资料</button></footer></dialog>
+<dialog id="about-dialog" class="compact" aria-labelledby="about-title"><header><h2 id="about-title">交互原型</h2><button data-close class="icon" aria-label="关闭原型说明"><span data-icon="close"></span></button></header><p>船舶、公司与关联业务均为独立合成样本。新增、编辑和启停只改变当前内存，刷新恢复；不读取或写入正式数据库。</p><p>船舶图片沿用仓库参考素材，仅用于布局展示。预约入口只预览可选船舶，侧栏关联业务只展开本原型记录。</p><label class="field">操作预览<select id="preview-role"><option value="admin">管理员</option><option value="readonly">只读角色</option></select></label><footer><button data-close class="primary">返回资料</button></footer></dialog>
+<div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>
