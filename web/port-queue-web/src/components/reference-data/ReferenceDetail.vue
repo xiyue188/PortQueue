@@ -23,7 +23,7 @@ function historyValue(field: string, value: string | null) {
   return value
 }
 function impactDetail(text: string) {
-  const labels: Record<string, string> = { DRAFT: '草稿', PENDING: '待审核', APPROVED: '已批准', REJECTED: '已驳回', COMPLETED: '已完成', CANCELLED: '已撤销', WAITING: '待泊', PLANNED: '已安排', CONFIRMED: '已确认', EXECUTING: '执行中', BERTHED: '已靠泊' }
+  const labels: Record<string, string> = { DRAFT: '草稿', PENDING: '待审核', APPROVED: '已批准', REJECTED: '已驳回', COMPLETED: '已完成', CANCELLED: '已撤销', WAITING: '待泊', PLANNED: '已安排', IN_PROGRESS: '进行中', CONFIRMED: '已确认', EXECUTING: '执行中', BERTHED: '已靠泊' }
   // SQL引用格式首段为业务对象名称，后续独立枚举段才翻译，不能改写名称里的同名词。
   return text.split(' · ').map((part, index) => index > 0 ? labels[part] ?? part : part).join(' · ')
 }

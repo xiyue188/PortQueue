@@ -151,7 +151,7 @@ test('保存POST在途离页仍保留请求定位，返回读回执不会重复�
 })
 test('账号目录和引用状态使用固定中文枚举，船名中的代码保持原文', async ({ page }) => {
   const state = await mock(page); state.records.accounts![1]!.fields.roleName = 'Dispatcher'; await page.goto('/#reference-data'); await page.getByRole('button', { name: '字典与账号', exact: true }).click(); await page.getByRole('button', { name: '账号', exact: true }).click(); await expect(page.locator('.rd-table-scroll tbody')).toContainText('调度员'); await expect(page.locator('.rd-table-scroll tbody')).not.toContainText('Dispatcher')
-  await page.route('**/api/reference-data/ships/1', route => route.fulfill({ json: { record: ship(1), snapshot, history: [], impacts: [{ id: '1', label: '当前到访', detail: '船名 APPROVED · APPROVED · PLANNED', appointmentId: null }] } })); await page.getByRole('button', { name: '船舶与公司', exact: true }).click(); await expect(page.locator('.rd-impact-list')).toContainText('船名 APPROVED · 已批准 · 已安排')
+  await page.route('**/api/reference-data/ships/1', route => route.fulfill({ json: { record: ship(1), snapshot, history: [], impacts: [{ id: '1', label: '当前到访', detail: '船名 APPROVED IN_PROGRESS · APPROVED · PLANNED · IN_PROGRESS', appointmentId: null }] } })); await page.getByRole('button', { name: '船舶与公司', exact: true }).click(); await expect(page.locator('.rd-impact-list')).toContainText('船名 APPROVED IN_PROGRESS · 已批准 · 已安排 · 进行中')
 })
 test('成功条件缓存未满30秒往返复用，过期返回重读目录与所选详情且后台不轮询', async ({ page }) => {
   await page.clock.install({ time: new Date(stamp) }); await mock(page); let lists = 0, details = 0
