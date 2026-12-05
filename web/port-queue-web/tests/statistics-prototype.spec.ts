@@ -30,7 +30,7 @@ test('全量分页与CSV导出不局限当前页',async({page})=>{
 
 test('当前等待快照、偏差分布和到访事实追溯',async({page})=>{
  await open(page);await page.getByRole('button',{name:'当前在锚',exact:true}).click();await expect(page.locator('#main-context')).toHaveText('截至12/04 16:00');await expect(page.locator('#sample-count')).toHaveText('6条样本');await expect(page.locator('#main-chart [data-pick=sample]')).toHaveCount(6)
- await page.getByRole('button',{name:'计划与实际',exact:true}).click();await expect(page.locator('#main-title')).toHaveText('靠泊计划偏差');await page.locator('[data-pick=bin][data-value=long]').click();await expect(page.locator('#selection')).toContainText('超过60分钟')
+ await page.getByRole('button',{name:'靠泊准点分析',exact:true}).click();await expect(page.locator('#main-title')).toHaveText('靠泊计划偏差');await page.locator('[data-pick=bin][data-value=long]').click();await expect(page.locator('#selection')).toContainText('超过60分钟')
  const rows=await page.evaluate(()=>(window as any).PQ_STATS_APP.read().rows);expect(rows.length).toBeGreaterThan(0);expect(rows.every((s:any)=>s.minutes>60)).toBe(true)
  await page.locator('#table-body [data-visit]').first().click();await expect(page.locator('#visit-dialog')).toBeVisible();await expect(page.locator('.visit-timeline')).toContainText('实际靠泊');await page.getByRole('button',{name:'执行计划',exact:true}).click();await expect(page.locator('#visit-content')).toContainText('执行版本');await page.keyboard.press('Escape');await expect(page.locator('#visit-dialog')).not.toBeVisible();await expect(page.locator('#selection')).toContainText('超过60分钟')
 })
@@ -46,7 +46,7 @@ for(const size of [{width:1366,height:768},{width:1440,height:900},{width:1920,h
  await page.setViewportSize(size);const log=await open(page)
  const g=await page.evaluate(()=>({overflow:document.documentElement.scrollHeight-innerHeight,main:document.querySelector('.analysis-grid')!.getBoundingClientRect().height,table:document.querySelector('.samples')!.getBoundingClientRect().height,right:document.querySelector('.querybar')!.scrollWidth-document.querySelector('.querybar')!.clientWidth,width:document.querySelector('#main-chart')!.clientWidth}))
  expect(g.overflow).toBeLessThanOrEqual(1);expect(g.right).toBeLessThanOrEqual(1);expect(g.main).toBeGreaterThan(g.table);expect(g.width).toBeGreaterThan(450);await expect(page.locator('#export')).toBeInViewport();await expect(page.locator('#page-range')).toBeInViewport()
- await page.screenshot({path:fileURLToPath(new URL(`../../../artifacts/stage7-prototype/waiting-${size.width}.png`,import.meta.url))});await page.getByRole('button',{name:'计划与实际',exact:true}).click();await page.screenshot({path:fileURLToPath(new URL(`../../../artifacts/stage7-prototype/execution-${size.width}.png`,import.meta.url))});expect(log.errors).toEqual([]);expect(log.network).toEqual([])
+ await page.screenshot({path:fileURLToPath(new URL(`../../../artifacts/stage7-prototype/waiting-${size.width}.png`,import.meta.url))});await page.getByRole('button',{name:'靠泊准点分析',exact:true}).click();await page.screenshot({path:fileURLToPath(new URL(`../../../artifacts/stage7-prototype/execution-${size.width}.png`,import.meta.url))});expect(log.errors).toEqual([]);expect(log.network).toEqual([])
 })
 
 

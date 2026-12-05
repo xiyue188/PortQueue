@@ -4,6 +4,8 @@ const object = (v: unknown): v is Record<string, unknown> => v !== null && typeo
 const id = (v: unknown) => typeof v === 'string' && /^[1-9]\d*$/.test(v)
 const time = (v: unknown) => typeof v === 'string' && /(?:Z|[+-]\d{2}:\d{2})$/.test(v) && Number.isFinite(Date.parse(v))
 const nullableTime = (v: unknown) => v === null || time(v)
+// 调用方需要识别会话过期，不能把401降成无状态的普通提示。
+export class BerthReadError extends Error { constructor(message:string,readonly status:number){super(message)} }
 function revision(v: unknown) {
   return object(v) && ['revisionId','berthPlanId','appointmentId','berthId'].every(k => id(v[k]))
     && ['shipName','callNo','planStatusCode','revisionReason','revisedByName'].every(k => typeof v[k] === 'string')
@@ -18,7 +20,7 @@ function visit(v: unknown) {
 }
 async function read<T>(url: string, signal: AbortSignal, valid: (value: unknown) => boolean): Promise<T> {
   const response = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]), headers: { Accept: 'application/json' } })
-  if (!response.ok) throw new Error(response.status === 401 ? '请登录后查看泊位业务。' : response.status === 404 ? '该到访不存在或不属于本港。' : response.status === 400 ? '查询日期或条件无效，请调整后重试。' : '泊位数据暂时无法读取，请重试。')
+  if (!response.ok) throw new BerthReadError(response.status === 401 ? '请登录后查看泊位业务。' : response.status === 404 ? '该到访不存在或不属于本港。' : response.status === 400 ? '查询日期或条件无效，请调整后重试。' : '泊位数据暂时无法读取，请重试。',response.status)
   const value: unknown = await response.json()
   if (!valid(value)) throw new Error('泊位响应格式异常，请重新读取。')
   return value as T
