@@ -227,3 +227,15 @@
 | `web/port-queue-web/src/composables/useBerthDrag.ts`、`utils/berthPlanning.ts` | 条身/把手Pointer拖动、15分钟吸附、资格提示与当前区间窗口建议。 |
 | `web/port-queue-web/src/api/berthOperations.ts` | 不自动重试的写接口与只读回执核对。 |
 | `tests/PortQueue.Api.Tests/Berths/BerthOperationTests.cs`、`web/port-queue-web/tests/berth-operations.spec.ts` | 真实数据库事务/HTTP并发与浏览器完整任务验收；浏览器写测试每轮使用新建隔离样本库。 |
+
+## 基础资料维护文件入口
+
+| 路径 | 职责 |
+|---|---|
+| `database/25_reference_data.sql`、`26_facility_maintenance.sql`、`27_governance_maintenance.sql` | 固定八类资料的受控查询/事务、引用快照、设施能力、账号与船型、审计回执。可信认证过程使用账号审计版本撤销旧Cookie。 |
+| `src/PortQueue.Application/ReferenceData/`、`Infrastructure/ReferenceData/` | 维护契约与Dapper参数调用，不接受用户表名或SQL。 |
+| `src/PortQueue.Api/Controllers/ReferenceDataController.cs`、`ReferenceValidation.cs` | 管理员、CSRF、字段白名单及原始精度校验，密码只在可信边界散列。 |
+| `web/port-queue-web/src/views/ReferenceDataView.vue`、`components/reference-data/` | 单管理入口、目录/档案、设施资源、账号角色、标准编辑和差异确认、可退出的未知结果核对。 |
+| `web/port-queue-web/src/composables/useReferenceData.ts`、`api/referenceData.ts`、`types/referenceData.ts`、`utils/referenceDataSchema.ts` | 真实契约、各类字段定义、成功条件、取消和失效缓存；不承担最终业务约束。 |
+| `docs/design/reference-data-prototype/`、`facility-prototype/`、`governance-prototype/` | 三批独立HTML设计原型；仅内存样本，与正式页面分别验收。 |
+| `tests/PortQueue.Api.Tests/ReferenceData/`、`web/port-queue-web/tests/reference-data.spec.ts` | 真实SQL/HTTP与固定API浏览器回归；真实跨页任务与截图证据在本批忽略提交的artifacts中。 |
