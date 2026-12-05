@@ -38,6 +38,7 @@ GRANT EXECUTE ON dbo.usp_query_statistics TO portqueue_app;
 GRANT EXECUTE ON dbo.usp_query_reference_data TO portqueue_app;
 GRANT EXECUTE ON dbo.usp_operate_reference_data TO portqueue_app;
 GRANT EXECUTE ON dbo.usp_get_reference_receipt TO portqueue_app;
+GRANT EXECUTE ON dbo.usp_read_account TO portqueue_app;
 
 -- 阶段 2 所需的预约查询：明确列授权，不向应用开放明文密码或任意全库查询。
 GRANT SELECT ON dbo.arrival_appointment(appointment_id,appointment_no,port_call_id,requested_arrival_at,

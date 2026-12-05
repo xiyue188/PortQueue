@@ -7,6 +7,26 @@ SET QUOTED_IDENTIFIER ON;
 SET XACT_ABORT ON;
 GO
 
+-- 可信认证存储专用；凭据不进入资料JSON。追加审计版本确保角色往返、启停往返不会复活旧Cookie。
+CREATE OR ALTER PROCEDURE dbo.usp_read_account @Username varchar(50)=NULL,@UserId bigint=NULL
+AS
+BEGIN
+    SET NOCOUNT ON; SET XACT_ABORT ON;
+    BEGIN TRY
+        BEGIN TRANSACTION;
+        DECLARE @lock int;
+        EXEC @lock=sys.sp_getapplock @Resource=N'PortQueue.Schedule',@LockMode='Shared',@LockOwner='Transaction',@LockTimeout=10000;
+        IF @lock<0 THROW 52701,N'账号正在维护，请稍后重试。',1;
+        DECLARE @accounts TABLE(UserId bigint,Username varchar(50),DisplayName nvarchar(50),RoleCode varchar(30),StatusCode varchar(30),RoleStatus varchar(30),PasswordHash varbinary(256),SecurityVersion bigint);
+        INSERT @accounts SELECT u.user_id,u.username,u.display_name,u.role_code,u.status_code,r.status_code,u.password_hash,
+            (SELECT COALESCE(MAX(audit_id),0) FROM dbo.audit_log a WHERE a.table_name='user_account' AND a.record_id=CONVERT(varchar(100),u.user_id))
+            FROM dbo.user_account u JOIN dbo.role r ON r.role_code=u.role_code WHERE (@UserId IS NOT NULL AND u.user_id=@UserId) OR (@UserId IS NULL AND u.username=@Username);
+        COMMIT TRANSACTION; SELECT * FROM @accounts;
+    END TRY
+    BEGIN CATCH IF XACT_STATE()<>0 ROLLBACK TRANSACTION; THROW; END CATCH;
+END;
+GO
+
 CREATE OR ALTER PROCEDURE dbo.usp_reference_rows @kind varchar(20)
 AS
 BEGIN
@@ -217,7 +237,7 @@ BEGIN
             @draft decimal(38,10)=TRY_CONVERT(decimal(38,10),JSON_VALUE(@data,'$.fields.maxDraftM')),@gross decimal(38,10)=TRY_CONVERT(decimal(38,10),JSON_VALUE(@data,'$.fields.grossTonnage')),
             @dwt decimal(38,10)=TRY_CONVERT(decimal(38,10),JSON_VALUE(@data,'$.fields.deadweightT'));
         IF EXISTS(SELECT 1 FROM OPENJSON(@data,'$.fields') WHERE [key] NOT IN ('imoNo','mmsi','shipTypeItemId','shippingCompanyId','lengthM','breadthM','maxDraftM','grossTonnage','deadweightT'))
-            OR LEN(@imo)<>7 OR @imo LIKE '%[^0-9]%' OR LEN(@mmsi)<>9 OR @mmsi LIKE '%[^0-9]%' OR @code<>@imo OR LEN(@name)>100
+            OR @imo IS NULL OR @mmsi IS NULL OR LEN(@imo)<>7 OR @imo COLLATE Latin1_General_100_BIN2 LIKE '%[^0-9]%' OR LEN(@mmsi)<>9 OR @mmsi COLLATE Latin1_General_100_BIN2 LIKE '%[^0-9]%' OR @code<>@imo OR LEN(@name)>100
             OR @length IS NULL OR @length<=0 OR @length>99999.99 OR @length<>ROUND(@length,2)
             OR @breadth IS NULL OR @breadth<=0 OR @breadth>99999.99 OR @breadth<>ROUND(@breadth,2)
             OR @draft IS NULL OR @draft<=0 OR @draft>9999.99 OR @draft<>ROUND(@draft,2)
@@ -235,6 +255,7 @@ BEGIN
                 OR EXISTS(SELECT 1 FROM dbo.v_port_event e WHERE e.appointment_id=a.appointment_id AND e.event_type_code='BERTHING' AND NOT EXISTS(SELECT 1 FROM dbo.v_port_event l WHERE l.appointment_id=a.appointment_id AND l.event_type_code='UNBERTHING'))))
             THROW 52706,N'船舶存在未结束预约、有效安排或实际在场，不能停用或变更能力与归属。',1;
         -- 原有停用引用允许更正名称；重新启用、新增或改变引用必须重查启用资料。
+        IF @type IS NULL OR @type<=0 OR @company IS NULL OR @company<=0 THROW 52703,N'船型和公司必填且必须为有效ID。',1;
         IF @action='CREATE' OR @status='ACTIVE' OR EXISTS(SELECT 1 FROM dbo.ship WHERE ship_id=@id AND (ship_type_item_id<>@type OR shipping_company_id<>@company))
         BEGIN
             IF NOT EXISTS(SELECT 1 FROM dbo.shipping_company WHERE company_id=@company AND status_code='ACTIVE') THROW 52706,N'请选择启用公司。',1;
@@ -277,6 +298,10 @@ BEGIN
             OR LEN(JSON_VALUE(@data,'$.code'))>150 OR LEN(JSON_VALUE(@data,'$.name'))>150 OR LEN(JSON_VALUE(@data,'$.status'))>30
             OR EXISTS(SELECT 1 FROM OPENJSON(@data) WHERE ([key] IN ('code','name','status') AND type<>1) OR ([key]='fields' AND type<>5))
             OR JSON_VALUE(@data,'$.status') IS NULL OR JSON_QUERY(@data,'$.fields') IS NULL OR LEFT(JSON_QUERY(@data,'$.fields'),1)<>'{') THROW 52703,N'代码、名称、状态和资料字段必填。',1;
+        -- 先检查原始文本的小数精度，再转decimal；极小非零值不能被解析精度提前舍入为零。
+        IF EXISTS(SELECT 1 FROM OPENJSON(@data,'$.fields') WHERE [key] IN ('lengthM','breadthM','maxDraftM','grossTonnage','deadweightT','maxDwt','longitude','latitude') AND value IS NOT NULL
+            AND (value=N'' OR value COLLATE Latin1_General_100_BIN2 LIKE N'%[^0-9.-]%' OR LEN(value)-LEN(REPLACE(value,N'.',N''))>1
+                OR (CHARINDEX(N'.',value)>0 AND LEN(value)-CHARINDEX(N'.',value)>CASE WHEN [key] IN ('longitude','latitude') THEN 6 ELSE 2 END))) THROW 52703,N'小数字段必须使用约定精度的十进制文本。',1;
         -- 固定字段值排序后指纹：属性顺序变化不会重复写；密码hash及原始密码均不进指纹/审计。
         DECLARE @canonical nvarchar(max)=(SELECT JSON_VALUE(@data,'$.code') code,JSON_VALUE(@data,'$.name') name,JSON_VALUE(@data,'$.status') status,
             JSON_QUERY((SELECT [key],[value],type FROM OPENJSON(@data,'$.fields') ORDER BY [key] FOR JSON PATH,INCLUDE_NULL_VALUES)) fields FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER);
@@ -302,7 +327,12 @@ BEGIN
                 IF JSON_VALUE(@data,'$.code')<>JSON_VALUE(@before,'$.code') OR JSON_VALUE(@data,'$.name')<>JSON_VALUE(@before,'$.name') THROW 52703,N'启停动作只能改变状态。',1;
                 IF EXISTS(SELECT 1 FROM OPENJSON(@data,'$.fields') d FULL JOIN OPENJSON(@before,'$.fields') b ON b.[key]=d.[key]
                     WHERE COALESCE(b.[key],d.[key]) NOT IN ('shipTypeName','shippingCompanyName','portName','terminalName','supportedShipTypeNames','roleName')
-                    AND (d.[key] IS NULL OR b.[key] IS NULL OR d.value<>b.value OR (d.value IS NULL AND b.value IS NOT NULL) OR (d.value IS NOT NULL AND b.value IS NULL))) THROW 52703,N'启停动作只能改变状态。',1;
+                    AND (d.[key] IS NULL OR b.[key] IS NULL OR d.value<>b.value OR (d.value IS NULL AND b.value IS NOT NULL) OR (d.value IS NOT NULL AND b.value IS NULL))
+                    AND NOT (COALESCE(b.[key],d.[key]) IN ('lengthM','breadthM','maxDraftM','grossTonnage','deadweightT','maxDwt','longitude','latitude','capacityVesselCount','sortNo','shipTypeItemId','shippingCompanyId','portId','terminalId')
+                        AND TRY_CONVERT(decimal(38,18),d.value) IS NOT NULL AND TRY_CONVERT(decimal(38,18),b.value) IS NOT NULL
+                        AND TRY_CONVERT(decimal(38,18),d.value)=TRY_CONVERT(decimal(38,18),b.value))
+                    AND NOT (COALESCE(b.[key],d.[key])='supportedShipTypeIds' AND NOT EXISTS(SELECT TRY_CONVERT(bigint,value) FROM STRING_SPLIT(d.value,',') EXCEPT SELECT TRY_CONVERT(bigint,value) FROM STRING_SPLIT(b.value,','))
+                        AND NOT EXISTS(SELECT TRY_CONVERT(bigint,value) FROM STRING_SPLIT(b.value,',') EXCEPT SELECT TRY_CONVERT(bigint,value) FROM STRING_SPLIT(d.value,',')))) THROW 52703,N'启停动作只能改变状态。',1;
             END;
         END;
         IF @kind IN ('companies','ships') EXEC dbo.usp_write_reference_vessel @kind,@action,@id OUTPUT,@data;
@@ -311,9 +341,9 @@ BEGIN
         EXEC dbo.usp_reference_context @kind,@id,@after OUTPUT,@snapshot OUTPUT,@impacts OUTPUT;
         DECLARE @old_values TABLE(field nvarchar(150) PRIMARY KEY,value nvarchar(max));
         DECLARE @new_values TABLE(field nvarchar(150) PRIMARY KEY,value nvarchar(max));
-        INSERT @old_values SELECT [key],value FROM OPENJSON(@before) WHERE [key] IN ('code','name','status') UNION ALL SELECT CONCAT('fields.',[key]),value FROM OPENJSON(@before,'$.fields');
-        INSERT @new_values SELECT [key],value FROM OPENJSON(@after) WHERE [key] IN ('code','name','status') UNION ALL SELECT CONCAT('fields.',[key]),value FROM OPENJSON(@after,'$.fields');
-        DECLARE @changes nvarchar(max)=(SELECT COALESCE(n.field,o.field) field,o.value [before],n.value [after] FROM @old_values o FULL JOIN @new_values n ON n.field=o.field
+        INSERT @old_values SELECT [key],value FROM OPENJSON(@before) WHERE [key] IN ('code','name','status') UNION ALL SELECT CONCAT('fields.',[key]),value FROM OPENJSON(@before,'$.fields') WHERE [key] NOT IN ('shipTypeName','shippingCompanyName','portName','terminalName','supportedShipTypeNames','roleName');
+        INSERT @new_values SELECT [key],value FROM OPENJSON(@after) WHERE [key] IN ('code','name','status') UNION ALL SELECT CONCAT('fields.',[key]),value FROM OPENJSON(@after,'$.fields') WHERE [key] NOT IN ('shipTypeName','shippingCompanyName','portName','terminalName','supportedShipTypeNames','roleName');
+        DECLARE @changes nvarchar(max)=(SELECT COALESCE(n.field,o.field) field,CASE COALESCE(n.field,o.field) WHEN 'fields.shipTypeItemId' THEN JSON_VALUE(@before,'$.fields.shipTypeName') WHEN 'fields.shippingCompanyId' THEN JSON_VALUE(@before,'$.fields.shippingCompanyName') WHEN 'fields.portId' THEN JSON_VALUE(@before,'$.fields.portName') WHEN 'fields.terminalId' THEN JSON_VALUE(@before,'$.fields.terminalName') WHEN 'fields.supportedShipTypeIds' THEN JSON_VALUE(@before,'$.fields.supportedShipTypeNames') WHEN 'fields.roleCode' THEN JSON_VALUE(@before,'$.fields.roleName') ELSE o.value END [before],CASE COALESCE(n.field,o.field) WHEN 'fields.shipTypeItemId' THEN JSON_VALUE(@after,'$.fields.shipTypeName') WHEN 'fields.shippingCompanyId' THEN JSON_VALUE(@after,'$.fields.shippingCompanyName') WHEN 'fields.portId' THEN JSON_VALUE(@after,'$.fields.portName') WHEN 'fields.terminalId' THEN JSON_VALUE(@after,'$.fields.terminalName') WHEN 'fields.supportedShipTypeIds' THEN JSON_VALUE(@after,'$.fields.supportedShipTypeNames') WHEN 'fields.roleCode' THEN JSON_VALUE(@after,'$.fields.roleName') ELSE n.value END [after] FROM @old_values o FULL JOIN @new_values n ON n.field=o.field
             WHERE o.value<>n.value OR (o.value IS NULL AND n.value IS NOT NULL) OR (o.value IS NOT NULL AND n.value IS NULL) ORDER BY COALESCE(n.field,o.field) FOR JSON PATH,INCLUDE_NULL_VALUES);
         DECLARE @audit nvarchar(max)=(SELECT @kind referenceKind,@action action,CONVERT(varchar(36),@request_key) referenceRequestKey,@fingerprint requestFingerprint,@reason reason,
             JSON_QUERY(@after) record,JSON_QUERY(@changes) changes FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER),

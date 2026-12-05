@@ -47,6 +47,14 @@ public sealed class ReferenceDataSqlTests(AppointmentDatabaseFixture fixture) : 
         input["fields"]!["lengthM"] = "200.25";
         using var created = await Operate(db, actor, "ships", "CREATE", Guid.NewGuid(), data: input.ToJsonString());
         var ship = created.RootElement.GetProperty("id").GetString()!;
+        using (var beforeStatus = await Read(db, actor, "ships", ship))
+        {
+            input["status"] = "DISABLED";
+            using var disabled = await Operate(db, actor, "ships", "SET_STATUS", Guid.NewGuid(), ship, Snap(beforeStatus), input.ToJsonString());
+            using var disabledDetail = await Read(db, actor, "ships", ship);
+            input["status"] = "ACTIVE";
+            using var enabled = await Operate(db, actor, "ships", "SET_STATUS", Guid.NewGuid(), ship, Snap(disabledDetail), input.ToJsonString());
+        }
         using var companyDetail = await Read(db, actor, "companies", company);
         await Error(52706, () => Operate(db, actor, "companies", "SET_STATUS", Guid.NewGuid(), company, Snap(companyDetail), Input(companyDetail, "DISABLED")));
         using var shipDetail = await Read(db, actor, "ships", ship);
@@ -128,6 +136,73 @@ public sealed class ReferenceDataSqlTests(AppointmentDatabaseFixture fixture) : 
         try { await Error(53991, () => Operate(db, actor, "companies", "CREATE", Guid.NewGuid(), data: CompanyInput(code))); }
         finally { await db.ExecuteAsync("DROP TRIGGER dbo.TR_ref_test_audit;"); }
         Assert.Equal(0, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.shipping_company WHERE company_code=@code;", new { code }));
+    }
+
+    [Fact]
+    public async Task FacilityHierarchySupportsCapabilitiesAndProtectsMainPort()
+    {
+        await using var db = new SqlConnection(fixture.ConnectionString); var actor = await Admin(db);
+        var code = "P" + Guid.NewGuid().ToString("N")[..6];
+        using var port = await Operate(db, actor, "ports", "CREATE", Guid.NewGuid(), data: JsonSerializer.Serialize(new { code, name = "测试港", status = "ENABLED", fields = new { countryCode = "CN", timezone = "Asia/Shanghai", longitude = "121.123456", latitude = "30.123456" } }));
+        var portId = port.RootElement.GetProperty("id").GetString()!;
+        using var terminal = await Operate(db, actor, "terminals", "CREATE", Guid.NewGuid(), data: JsonSerializer.Serialize(new { code = "T1", name = "测试码头", status = "AVAILABLE", fields = new { portId, terminalTypeCode = "CONTAINER", contactPhone = "123" } }));
+        var terminalId = terminal.RootElement.GetProperty("id").GetString()!;
+        var type = await db.ExecuteScalarAsync<string>("SELECT CONVERT(varchar(20),dictionary_item_id) FROM dbo.dictionary_item WHERE dictionary_type='SHIP_TYPE' AND item_code='CONTAINER';");
+        using var berth = await Operate(db, actor, "berths", "CREATE", Guid.NewGuid(), data: JsonSerializer.Serialize(new { code = "B1", name = "测试泊位", status = "AVAILABLE", fields = new { terminalId, berthTypeCode = "CONTAINER", lengthM = "350.50", maxDraftM = "15.25", maxDwt = "100000", remark = "能力测试", supportedShipTypeIds = type } }));
+        var berthId = berth.RootElement.GetProperty("id").GetString()!; using var detail = await Read(db, actor, "berths", berthId);
+        Assert.Equal(type, detail.RootElement.GetProperty("record").GetProperty("fields").GetProperty("supportedShipTypeIds").GetString());
+        using var parent = await Read(db, actor, "terminals", terminalId);
+        await Error(52706, () => Operate(db, actor, "terminals", "SET_STATUS", Guid.NewGuid(), terminalId, Snap(parent), Input(parent, "DISABLED")));
+        var mainId = await db.ExecuteScalarAsync<string>("SELECT CONVERT(varchar(20),port_id) FROM dbo.port WHERE port_code='SH-YS';");
+        using var main = await Read(db, actor, "ports", mainId);
+        await Error(52709, () => Operate(db, actor, "ports", "SET_STATUS", Guid.NewGuid(), mainId, Snap(main), Input(main, "DISABLED")));
+        var changed = JsonNode.Parse(Input(main))!; changed["fields"]!["timezone"] = "UTC";
+        await Error(52709, () => Operate(db, actor, "ports", "UPDATE", Guid.NewGuid(), mainId, Snap(main), changed.ToJsonString()));
+    }
+
+    [Fact]
+    public async Task InUseFacilitiesUseActualPresenceAndKeepHistoricalSupportRows()
+    {
+        await using var db = new SqlConnection(fixture.ConnectionString); var actor = await Admin(db);
+        // 隔离库明确构造已批准历史到访及一次真实入锚，不通过维护入口制造业务事实。
+        var seed = await db.QuerySingleAsync<(long Anchorage, long Berth)>("""
+            DECLARE @port bigint=(SELECT port_id FROM dbo.port WHERE port_code='SH-YS'),@terminal bigint=(SELECT TOP(1) terminal_id FROM dbo.terminal ORDER BY terminal_id);
+            INSERT dbo.anchorage(port_id,anchorage_code,anchorage_name,anchorage_type_code,capacity_vessel_count,status_code) VALUES(@port,LEFT(CONVERT(varchar(36),NEWID()),26),N'容量测试锚地','OUTER',2,'AVAILABLE');
+            DECLARE @anchorage bigint=SCOPE_IDENTITY(),@ship bigint=(SELECT ship_id FROM dbo.ship WHERE imo_no='9999001');
+            INSERT dbo.port_call(call_no,ship_id,planned_arrival_at,planned_departure_at,call_status_code) VALUES(LEFT(CONVERT(varchar(36),NEWID()),26),@ship,'2025-01-02','2025-01-03','IN_PROGRESS');
+            DECLARE @call bigint=SCOPE_IDENTITY();
+            INSERT dbo.arrival_appointment(appointment_no,port_call_id,requested_arrival_at,requested_departure_at,estimated_operation_hours,declared_draft_m,priority_level,appointment_status_code,submitted_at,reviewed_by,reviewed_at)
+            VALUES(LEFT(CONVERT(varchar(36),NEWID()),26),@call,'2025-01-02','2025-01-03',3,9,1,'APPROVED','2025-01-01',@actor,'2025-01-01');
+            DECLARE @appointment bigint=SCOPE_IDENTITY();
+            INSERT dbo.anchorage_queue_entry(appointment_id,anchorage_id,queue_position,priority_level,queue_status_code) VALUES(@appointment,@anchorage,1,1,'WAITING');
+            DECLARE @queue bigint=SCOPE_IDENTITY();
+            INSERT dbo.port_event(event_type_code,event_time,event_source_code,recorded_by) VALUES('ANCHORAGE_ENTER','2025-01-02','MANUAL',@actor);
+            DECLARE @event bigint=SCOPE_IDENTITY();
+            INSERT dbo.anchorage_event_link(event_id,queue_entry_id) VALUES(@event,@queue);
+            INSERT dbo.berth(terminal_id,berth_code,berth_name,length_m,max_draft_m,status_code) VALUES(@terminal,LEFT(CONVERT(varchar(36),NEWID()),26),N'能力测试泊位',350,15,'AVAILABLE');
+            DECLARE @berth bigint=SCOPE_IDENTITY(),@type bigint=(SELECT ship_type_item_id FROM dbo.ship WHERE ship_id=@ship);
+            INSERT dbo.berth_ship_type VALUES(@berth,@type,'ENABLED');
+            INSERT dbo.berth_plan(appointment_id,plan_status_code) VALUES(@appointment,'CONFIRMED');
+            DECLARE @plan bigint=SCOPE_IDENTITY();
+            INSERT dbo.berth_plan_revision(berth_plan_id,version_no,berth_id,planned_berthing_at,planned_unberthing_at,revision_reason,revised_by,revised_at,confirmed_by,confirmed_at,is_current)
+            VALUES(@plan,1,@berth,'2025-01-02T03:00:00','2025-01-02T05:00:00',N'测试',@actor,'2025-01-01',@actor,'2025-01-01',1);
+            SELECT @anchorage Anchorage,@berth Berth;
+            """, new { actor });
+        var anchorage = seed.Anchorage.ToString(CultureInfo.InvariantCulture); using var detail = await Read(db, actor, "anchorages", anchorage);
+        var input = JsonNode.Parse(Input(detail))!; input["fields"]!["capacityVesselCount"] = "0";
+        await Error(52706, () => Operate(db, actor, "anchorages", "UPDATE", Guid.NewGuid(), anchorage, Snap(detail), input.ToJsonString()));
+        await Error(52706, () => Operate(db, actor, "anchorages", "SET_STATUS", Guid.NewGuid(), anchorage, Snap(detail), Input(detail, "DISABLED")));
+        input["fields"]!["capacityVesselCount"] = "1";
+        using var reduced = await Operate(db, actor, "anchorages", "UPDATE", Guid.NewGuid(), anchorage, Snap(detail), input.ToJsonString());
+        var berth = seed.Berth.ToString(CultureInfo.InvariantCulture); using var berthDetail = await Read(db, actor, "berths", berth);
+        input = JsonNode.Parse(Input(berthDetail))!; input["fields"]!["lengthM"] = "100";
+        await Error(52706, () => Operate(db, actor, "berths", "UPDATE", Guid.NewGuid(), berth, Snap(berthDetail), input.ToJsonString()));
+        input = JsonNode.Parse(Input(berthDetail))!; input["fields"]!["supportedShipTypeIds"] = null;
+        await Error(52706, () => Operate(db, actor, "berths", "UPDATE", Guid.NewGuid(), berth, Snap(berthDetail), input.ToJsonString()));
+        await db.ExecuteAsync("UPDATE bp SET plan_status_code='CANCELLED',cancelled_at=SYSUTCDATETIME(),cancel_reason=N'隔离测试终止' FROM dbo.berth_plan bp JOIN dbo.berth_plan_revision br ON br.berth_plan_id=bp.berth_plan_id WHERE br.berth_id=@berth;", new { berth });
+        using var ended = await Read(db, actor, "berths", berth);
+        using var removed = await Operate(db, actor, "berths", "UPDATE", Guid.NewGuid(), berth, Snap(ended), input.ToJsonString());
+        Assert.Equal(1, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.berth_ship_type WHERE berth_id=@berth AND relation_status='DISABLED';", new { berth }));
     }
 
     private static string CompanyInput(string code, string name = "测试公司") => JsonSerializer.Serialize(new { code, name, status = "ACTIVE", fields = new { contactName = "联系人", contactPhone = "021-1234" } });
