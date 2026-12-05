@@ -51,7 +51,7 @@ powershell -ExecutionPolicy Bypass -File .\database\bootstrap-localdb.ps1
 
 登录后打开“查询统计”：在“等泊与泊位利用”“靠泊准点分析”中选择日期、船舶、泊位和预约状态，点击图形查看明细并追溯同次到访，CSV导出当前全部样本。统计与导出绑定同一观察快照，事实改变或快照过期时须刷新。已有库按`database/README.md`的24→09→06显式增量升级，再重启后端；保留21表、3视图，增加一个只读统计过程。
 
-[HTML交互原型](docs/design/statistics-prototype/index.html)保留为已认可的设计依据，仍使用独立合成事实；正式页面使用真实API。基础资料维护、最终数据整理和全系统验收按用户要求暂未实施。阶段结果见[7A—7C review](docs/reviews/2026-12-05-stage7-statistics.md)。
+[统计HTML原型](docs/design/statistics-prototype/index.html)保留为已认可的设计依据，正式统计页面使用真实API。当前按计划进入7D基础资料维护，先交付[船舶与公司资料HTML原型](docs/design/reference-data-prototype/index.html)，可双击打开，所有修改只在内存中，刷新恢复；正式资料写入尚未接入。最终数据整理和全系统终验继续暂缓。结果见[统计review](docs/reviews/2026-12-05-stage7-statistics.md)及[资料原型review](docs/reviews/2026-12-05-stage7d1-prototype.md)。
 
 数据库脚本通过 SQL Server 扩展或 `sqlcmd` 执行一次即可，不需要长期占用一个终端。使用 LocalDB 时，先确认 `(localdb)\PortQueueDev` 实例处于 Running；运行时建议保留两个长期终端，若正在恢复数据库则临时使用第三个终端：
 
