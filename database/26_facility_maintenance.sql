@@ -18,7 +18,7 @@ BEGIN
     IF @kind='ports'
     BEGIN
         DECLARE @country nvarchar(4000)=JSON_VALUE(@data,'$.fields.countryCode'),@timezone nvarchar(4000)=JSON_VALUE(@data,'$.fields.timezone');
-        IF @status IS NULL OR @status NOT IN ('ENABLED','DISABLED') OR LEN(@code)>10 OR LEN(@country)<>2 OR @country COLLATE Latin1_General_100_BIN2 LIKE '%[^A-Z]%'
+        IF @status IS NULL OR @status COLLATE Latin1_General_100_BIN2 NOT IN ('ENABLED','DISABLED') OR LEN(@code)>10 OR LEN(@country)<>2 OR @country COLLATE Latin1_General_100_BIN2 LIKE '%[^A-Z]%'
             OR @country IS NULL OR NULLIF(LTRIM(RTRIM(@timezone)),N'') IS NULL OR LEN(@timezone)>40 OR @timezone COLLATE Latin1_General_100_BIN2 LIKE N'%[^ -~]%'
             OR EXISTS(SELECT 1 FROM OPENJSON(@data,'$.fields') WHERE [key] NOT IN ('countryCode','timezone','longitude','latitude')) THROW 52703,N'港口资料无效。',1;
         IF @action<>'CREATE' AND @code<>(SELECT port_code FROM dbo.port WHERE port_id=@id) THROW 52709,N'港口代码创建后不可改变。',1;
@@ -36,7 +36,7 @@ BEGIN
     ELSE IF @kind='terminals'
     BEGIN
         DECLARE @terminal_type nvarchar(4000)=JSON_VALUE(@data,'$.fields.terminalTypeCode'),@phone nvarchar(4000)=JSON_VALUE(@data,'$.fields.contactPhone');
-        IF @status IS NULL OR @status NOT IN ('AVAILABLE','MAINTENANCE','DISABLED') OR @port IS NULL OR @port<=0 OR LEN(@terminal_type)>30 OR LEN(@phone)>30
+        IF @status IS NULL OR @status COLLATE Latin1_General_100_BIN2 NOT IN ('AVAILABLE','MAINTENANCE','DISABLED') OR @port IS NULL OR @port<=0 OR LEN(@terminal_type)>30 OR LEN(@phone)>30
             OR @terminal_type COLLATE Latin1_General_100_BIN2 LIKE N'%[^ -~]%' OR @phone COLLATE Latin1_General_100_BIN2 LIKE N'%[^ -~]%'
             OR EXISTS(SELECT 1 FROM OPENJSON(@data,'$.fields') WHERE [key] NOT IN ('portId','terminalTypeCode','contactPhone')) THROW 52703,N'码头资料无效。',1;
         IF @action<>'CREATE' AND EXISTS(SELECT 1 FROM dbo.terminal WHERE terminal_id=@id AND (terminal_code<>@code OR port_id<>@port)) THROW 52709,N'码头代码和所属港口创建后不可改变。',1;
@@ -55,7 +55,7 @@ BEGIN
     ELSE IF @kind='anchorages'
     BEGIN
         DECLARE @anchorage_type nvarchar(4000)=JSON_VALUE(@data,'$.fields.anchorageTypeCode'),@capacity int=TRY_CONVERT(int,JSON_VALUE(@data,'$.fields.capacityVesselCount'));
-        IF @status IS NULL OR @status NOT IN ('AVAILABLE','RESTRICTED','DISABLED') OR @port IS NULL OR @port<=0 OR LEN(@anchorage_type)>30 OR NULLIF(LTRIM(RTRIM(@anchorage_type)),N'') IS NULL
+        IF @status IS NULL OR @status COLLATE Latin1_General_100_BIN2 NOT IN ('AVAILABLE','RESTRICTED','DISABLED') OR @port IS NULL OR @port<=0 OR LEN(@anchorage_type)>30 OR NULLIF(LTRIM(RTRIM(@anchorage_type)),N'') IS NULL
             OR @anchorage_type COLLATE Latin1_General_100_BIN2 LIKE N'%[^ -~]%' OR @capacity<0 OR (JSON_VALUE(@data,'$.fields.capacityVesselCount') IS NOT NULL AND @capacity IS NULL)
             OR EXISTS(SELECT 1 FROM OPENJSON(@data,'$.fields') WHERE [key] NOT IN ('portId','anchorageTypeCode','capacityVesselCount','longitude','latitude')) THROW 52703,N'锚地资料无效。',1;
         IF @action<>'CREATE' AND EXISTS(SELECT 1 FROM dbo.anchorage WHERE anchorage_id=@id AND (anchorage_code<>@code OR port_id<>@port)) THROW 52709,N'锚地代码和所属港口创建后不可改变。',1;
@@ -76,7 +76,7 @@ BEGIN
         DECLARE @berth_type nvarchar(4000)=JSON_VALUE(@data,'$.fields.berthTypeCode'),@remark nvarchar(4000)=JSON_VALUE(@data,'$.fields.remark'),@ids nvarchar(4000)=JSON_VALUE(@data,'$.fields.supportedShipTypeIds'),
             @length decimal(38,18)=TRY_CONVERT(decimal(38,18),JSON_VALUE(@data,'$.fields.lengthM')),@draft decimal(38,18)=TRY_CONVERT(decimal(38,18),JSON_VALUE(@data,'$.fields.maxDraftM')),
             @dwt decimal(38,18)=TRY_CONVERT(decimal(38,18),JSON_VALUE(@data,'$.fields.maxDwt'));
-        IF @status IS NULL OR @status NOT IN ('AVAILABLE','MAINTENANCE','DISABLED') OR @terminal IS NULL OR @terminal<=0 OR LEN(@berth_type)>30 OR LEN(@remark)>500
+        IF @status IS NULL OR @status COLLATE Latin1_General_100_BIN2 NOT IN ('AVAILABLE','MAINTENANCE','DISABLED') OR @terminal IS NULL OR @terminal<=0 OR LEN(@berth_type)>30 OR LEN(@remark)>500
             OR @berth_type COLLATE Latin1_General_100_BIN2 LIKE N'%[^ -~]%' OR @length IS NULL OR @length<=0 OR @length>99999.99 OR @length<>ROUND(@length,2)
             OR @draft IS NULL OR @draft<=0 OR @draft>9999.99 OR @draft<>ROUND(@draft,2) OR @dwt<=0 OR @dwt>9999999999.99 OR @dwt<>ROUND(@dwt,2)
             OR (JSON_VALUE(@data,'$.fields.maxDwt') IS NOT NULL AND @dwt IS NULL)

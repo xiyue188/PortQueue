@@ -132,6 +132,7 @@ BEGIN
     END;
     IF @kind='terminals' INSERT @items SELECT CONCAT('berth:',berth_id),berth_name,N'启用泊位',NULL FROM dbo.berth WHERE terminal_id=@id AND status_code<>'DISABLED';
     SET @impacts=(SELECT id,label,detail,appointmentId FROM @items ORDER BY id FOR JSON PATH,INCLUDE_NULL_VALUES);
+    SET @impacts=COALESCE(@impacts,N'[]');
     -- 快照覆盖原始字段、全部关联版本/队列/事实和最新审计，不能被同秒更新绕过。
     DECLARE @related nvarchar(max)=(SELECT
         JSON_QUERY((SELECT a.* FROM dbo.arrival_appointment a JOIN @apps x ON x.id=a.appointment_id ORDER BY a.appointment_id FOR JSON PATH,INCLUDE_NULL_VALUES)) appointments,
@@ -167,10 +168,10 @@ BEGIN
             EXEC dbo.usp_reference_context @kind,@id,@record OUTPUT,@snapshot OUTPUT,@impacts OUTPUT;
             IF @snapshot IS NULL THROW 52704,N'资料不存在。',1;
             SET @result=(SELECT JSON_QUERY(@record) record,@snapshot snapshot,JSON_QUERY(@impacts) impacts,
-                JSON_QUERY((SELECT CONVERT(varchar(20),a.audit_id) id,JSON_VALUE(a.new_data_json,'$.action') action,u.display_name actorName,TODATETIMEOFFSET(a.operated_at,'+00:00') recordedAt,
-                    JSON_VALUE(a.new_data_json,'$.reason') reason,JSON_QUERY(a.new_data_json,'$.changes') changes
+                JSON_QUERY(COALESCE((SELECT CONVERT(varchar(20),a.audit_id) id,JSON_VALUE(a.new_data_json,'$.action') action,u.display_name actorName,TODATETIMEOFFSET(a.operated_at,'+00:00') recordedAt,
+                    JSON_VALUE(a.new_data_json,'$.reason') reason,JSON_QUERY(COALESCE(JSON_QUERY(a.new_data_json,'$.changes'),N'[]')) changes
                     FROM dbo.audit_log a JOIN dbo.user_account u ON u.user_id=a.operator_id WHERE a.table_name=@table AND a.record_id=CONVERT(varchar(100),@id)
-                    AND JSON_VALUE(a.new_data_json,'$.referenceKind')=@kind ORDER BY a.audit_id DESC FOR JSON PATH,INCLUDE_NULL_VALUES)) history
+                    AND JSON_VALUE(a.new_data_json,'$.referenceKind')=@kind ORDER BY a.audit_id DESC FOR JSON PATH,INCLUDE_NULL_VALUES),N'[]')) history
                 FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER);
         END
         ELSE
@@ -213,7 +214,7 @@ AS
 BEGIN
     SET NOCOUNT ON;
     DECLARE @code nvarchar(150)=JSON_VALUE(@data,'$.code'),@name nvarchar(150)=JSON_VALUE(@data,'$.name'),@status varchar(30)=JSON_VALUE(@data,'$.status');
-    IF @status NOT IN ('ACTIVE','DISABLED') OR @status IS NULL THROW 52703,N'资料状态无效。',1;
+    IF @status COLLATE Latin1_General_100_BIN2 NOT IN ('ACTIVE','DISABLED') OR @status IS NULL THROW 52703,N'资料状态无效。',1;
     IF @kind='companies'
     BEGIN
         DECLARE @contact nvarchar(4000)=JSON_VALUE(@data,'$.fields.contactName'),@phone nvarchar(4000)=JSON_VALUE(@data,'$.fields.contactPhone');
@@ -286,14 +287,15 @@ BEGIN
         EXEC @lock=sys.sp_getapplock @Resource=N'PortQueue.Schedule',@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=10000;
         IF @lock<0 THROW 52701,N'资料正在办理，请稍后重试。',1;
         IF NOT EXISTS(SELECT 1 FROM dbo.user_account u JOIN dbo.role r ON r.role_code=u.role_code WHERE u.user_id=@operator_id AND u.status_code='ENABLED' AND u.role_code='ADMIN' AND r.status_code='ENABLED') THROW 52702,N'仅启用的管理员可维护资料。',1;
-        IF @kind IS NULL OR @kind NOT IN ('companies','ships','ports','terminals','anchorages','berths','ship-types','accounts') OR @action IS NULL OR @action NOT IN ('CREATE','UPDATE','SET_STATUS','RESET_PASSWORD')
+        IF @kind IS NULL OR @kind NOT IN ('companies','ships','ports','terminals','anchorages','berths','ship-types','accounts') OR @action IS NULL OR @action COLLATE Latin1_General_100_BIN2 NOT IN ('CREATE','UPDATE','SET_STATUS','RESET_PASSWORD')
             OR @request_key IS NULL OR NULLIF(LTRIM(RTRIM(@reason)),N'') IS NULL OR (@action='CREATE' AND @id IS NOT NULL) OR (@action<>'CREATE' AND (@id IS NULL OR @id<=0))
             OR (@action='RESET_PASSWORD' AND @kind<>'accounts') THROW 52703,N'资料办理参数无效。',1;
         IF @action<>'RESET_PASSWORD' AND (ISJSON(@data)<>1 OR @data IS NULL) THROW 52703,N'资料内容必须是JSON对象。',1;
+        IF @data IS NOT NULL AND ISJSON(@data)<>1 THROW 52703,N'资料内容必须是JSON对象。',1;
         IF @data IS NOT NULL AND (ISJSON(@data)<>1 OR LEFT(LTRIM(@data),1)<>'{' OR EXISTS(SELECT 1 FROM OPENJSON(@data) WHERE [key] NOT IN ('code','name','status','fields'))
             OR EXISTS(SELECT [key] FROM OPENJSON(@data) GROUP BY [key] HAVING COUNT(*)>1)
             OR EXISTS(SELECT [key] FROM OPENJSON(@data,'$.fields') GROUP BY [key] HAVING COUNT(*)>1)
-            OR EXISTS(SELECT 1 FROM OPENJSON(@data,'$.fields') WHERE type NOT IN (0,1))) THROW 52703,N'资料字段不在约定范围。',1;
+            OR EXISTS(SELECT 1 FROM OPENJSON(@data,'$.fields') WHERE type NOT IN (0,1) OR DATALENGTH(value)>8000)) THROW 52703,N'资料字段不在约定范围。',1;
         IF @action<>'RESET_PASSWORD' AND (NULLIF(LTRIM(RTRIM(JSON_VALUE(@data,'$.code'))),N'') IS NULL OR NULLIF(LTRIM(RTRIM(JSON_VALUE(@data,'$.name'))),N'') IS NULL
             OR LEN(JSON_VALUE(@data,'$.code'))>150 OR LEN(JSON_VALUE(@data,'$.name'))>150 OR LEN(JSON_VALUE(@data,'$.status'))>30
             OR EXISTS(SELECT 1 FROM OPENJSON(@data) WHERE ([key] IN ('code','name','status') AND type<>1) OR ([key]='fields' AND type<>5))
@@ -346,7 +348,7 @@ BEGIN
         DECLARE @changes nvarchar(max)=(SELECT COALESCE(n.field,o.field) field,CASE COALESCE(n.field,o.field) WHEN 'fields.shipTypeItemId' THEN JSON_VALUE(@before,'$.fields.shipTypeName') WHEN 'fields.shippingCompanyId' THEN JSON_VALUE(@before,'$.fields.shippingCompanyName') WHEN 'fields.portId' THEN JSON_VALUE(@before,'$.fields.portName') WHEN 'fields.terminalId' THEN JSON_VALUE(@before,'$.fields.terminalName') WHEN 'fields.supportedShipTypeIds' THEN JSON_VALUE(@before,'$.fields.supportedShipTypeNames') WHEN 'fields.roleCode' THEN JSON_VALUE(@before,'$.fields.roleName') ELSE o.value END [before],CASE COALESCE(n.field,o.field) WHEN 'fields.shipTypeItemId' THEN JSON_VALUE(@after,'$.fields.shipTypeName') WHEN 'fields.shippingCompanyId' THEN JSON_VALUE(@after,'$.fields.shippingCompanyName') WHEN 'fields.portId' THEN JSON_VALUE(@after,'$.fields.portName') WHEN 'fields.terminalId' THEN JSON_VALUE(@after,'$.fields.terminalName') WHEN 'fields.supportedShipTypeIds' THEN JSON_VALUE(@after,'$.fields.supportedShipTypeNames') WHEN 'fields.roleCode' THEN JSON_VALUE(@after,'$.fields.roleName') ELSE n.value END [after] FROM @old_values o FULL JOIN @new_values n ON n.field=o.field
             WHERE o.value<>n.value OR (o.value IS NULL AND n.value IS NOT NULL) OR (o.value IS NOT NULL AND n.value IS NULL) ORDER BY COALESCE(n.field,o.field) FOR JSON PATH,INCLUDE_NULL_VALUES);
         DECLARE @audit nvarchar(max)=(SELECT @kind referenceKind,@action action,CONVERT(varchar(36),@request_key) referenceRequestKey,@fingerprint requestFingerprint,@reason reason,
-            JSON_QUERY(@after) record,JSON_QUERY(@changes) changes FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER),
+            JSON_QUERY(@after) record,JSON_QUERY(COALESCE(@changes,N'[]')) changes FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER),
             @table varchar(100)=CASE @kind WHEN 'companies' THEN 'shipping_company' WHEN 'ships' THEN 'ship' WHEN 'ports' THEN 'port' WHEN 'terminals' THEN 'terminal'
                 WHEN 'anchorages' THEN 'anchorage' WHEN 'berths' THEN 'berth' WHEN 'ship-types' THEN 'dictionary_item' WHEN 'accounts' THEN 'user_account' END;
         INSERT dbo.audit_log(table_name,record_id,operation_type,old_data_json,new_data_json,operator_id)

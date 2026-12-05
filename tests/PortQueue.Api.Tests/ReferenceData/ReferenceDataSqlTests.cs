@@ -205,6 +205,125 @@ public sealed class ReferenceDataSqlTests(AppointmentDatabaseFixture fixture) : 
         Assert.Equal(1, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.berth_ship_type WHERE berth_id=@berth AND relation_status='DISABLED';", new { berth }));
     }
 
+    [Fact]
+    public async Task AccountResetReplayDoesNotRewriteHashAndAuditVersionRevokesOldSessions()
+    {
+        await using var db = new SqlConnection(fixture.ConnectionString); var actor = await Admin(db);
+        var code = "ref-" + Guid.NewGuid().ToString("N");
+        var input = JsonSerializer.Serialize(new { code, name = "测试记录员", status = "ENABLED", fields = new { roleCode = "RECORDER", phone = "1234" } });
+        var firstHash = new byte[] { 1, 2, 3, 4 }; var resetHash = new byte[] { 5, 6, 7, 8 };
+        using var created = await Operate(db, actor, "accounts", "CREATE", Guid.NewGuid(), data: input, hash: firstHash);
+        var account = created.RootElement.GetProperty("id").GetString()!;
+        using var detail = await Read(db, actor, "accounts", account);
+        var key = Guid.NewGuid();
+        using var reset = await Operate(db, actor, "accounts", "RESET_PASSWORD", key, account, Snap(detail), hash: resetHash);
+        using var replay = await Operate(db, actor, "accounts", "RESET_PASSWORD", key, account, Snap(detail), hash: new byte[] { 9, 10, 11, 12 });
+        Assert.True(replay.RootElement.GetProperty("replayed").GetBoolean());
+        Assert.Equal(resetHash, await db.ExecuteScalarAsync<byte[]>("SELECT password_hash FROM dbo.user_account WHERE user_id=@account;", new { account }));
+        using var updated = await Read(db, actor, "accounts", account);
+        Assert.DoesNotContain("passwordDigest", updated.RootElement.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("passwordHash", updated.RootElement.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        var version = await db.QuerySingleAsync<dynamic>("EXEC dbo.usp_read_account @UserId=@account;", new { account });
+        Assert.True((long)version.SecurityVersion > 0);
+        var modified = JsonNode.Parse(Input(updated))!; modified["fields"]!["roleCode"] = "DISPATCHER";
+        using var roleChange = await Operate(db, actor, "accounts", "UPDATE", Guid.NewGuid(), account, Snap(updated), modified.ToJsonString());
+        var nextVersion = await db.QuerySingleAsync<dynamic>("EXEC dbo.usp_read_account @UserId=@account;", new { account });
+        Assert.True((long)nextVersion.SecurityVersion > (long)version.SecurityVersion);
+        using var changed = await Read(db, actor, "accounts", account);
+        var roleChangeEntry = Assert.Single(changed.RootElement.GetProperty("history")[0].GetProperty("changes").EnumerateArray(), value => value.GetProperty("field").GetString() == "fields.roleCode");
+        Assert.Equal(changed.RootElement.GetProperty("record").GetProperty("fields").GetProperty("roleName").GetString(), roleChangeEntry.GetProperty("after").GetString());
+        Assert.DoesNotContain(changed.RootElement.GetProperty("history")[0].GetProperty("changes").EnumerateArray(), value => value.GetProperty("field").GetString() == "fields.roleName");
+        using var self = await Read(db, actor, "accounts", actor.ToString(CultureInfo.InvariantCulture));
+        await Error(52709, () => Operate(db, actor, "accounts", "SET_STATUS", Guid.NewGuid(), actor.ToString(CultureInfo.InvariantCulture), Snap(self), Input(self, "DISABLED")));
+    }
+
+    [Fact]
+    public async Task ShipTypeOnlyMaintainsStableShipTypeCodesAndBlocksActiveReferences()
+    {
+        await using var db = new SqlConnection(fixture.ConnectionString); var actor = await Admin(db);
+        var input = JsonSerializer.Serialize(new { code = "R" + Guid.NewGuid().ToString("N")[..8], name = "测试船型", status = "ENABLED", fields = new { sortNo = "99", description = "类型测试" } });
+        using var created = await Operate(db, actor, "ship-types", "CREATE", Guid.NewGuid(), data: input);
+        var type = created.RootElement.GetProperty("id").GetString()!;
+        var berth = await db.ExecuteScalarAsync<long>("SELECT TOP(1) berth_id FROM dbo.berth ORDER BY berth_id;");
+        await db.ExecuteAsync("INSERT dbo.berth_ship_type(berth_id,ship_type_item_id,relation_status) VALUES(@berth,@type,'ENABLED');", new { berth, type });
+        using var detail = await Read(db, actor, "ship-types", type);
+        await Error(52706, () => Operate(db, actor, "ship-types", "SET_STATUS", Guid.NewGuid(), type, Snap(detail), Input(detail, "DISABLED")));
+        await db.ExecuteAsync("UPDATE dbo.berth_ship_type SET relation_status='DISABLED' WHERE berth_id=@berth AND ship_type_item_id=@type;", new { berth, type });
+        using var refreshed = await Read(db, actor, "ship-types", type);
+        using var disabled = await Operate(db, actor, "ship-types", "SET_STATUS", Guid.NewGuid(), type, Snap(refreshed), Input(refreshed, "DISABLED"));
+        var changed = JsonNode.Parse(Input(refreshed))!; changed["code"] = "REINTERPRET";
+        using var current = await Read(db, actor, "ship-types", type);
+        await Error(52709, () => Operate(db, actor, "ship-types", "UPDATE", Guid.NewGuid(), type, Snap(current), changed.ToJsonString()));
+        var foreignType = await db.ExecuteScalarAsync<string>("SELECT TOP(1) CONVERT(varchar(20),dictionary_item_id) FROM dbo.dictionary_item WHERE dictionary_type<>'SHIP_TYPE';");
+        await Error(52704, () => Read(db, actor, "ship-types", foreignType));
+    }
+
+    [Fact]
+    public async Task DirectSqlRejectsMissingIdentifiersAndUnrepresentableDecimalText()
+    {
+        await using var db = new SqlConnection(fixture.ConnectionString); var actor = await Admin(db);
+        var ship = await db.ExecuteScalarAsync<string>("SELECT CONVERT(varchar(20),ship_id) FROM dbo.ship WHERE imo_no='9999001';");
+        using var detail = await Read(db, actor, "ships", ship);
+        var input = JsonNode.Parse(Input(detail))!;
+        input["fields"]!.AsObject().Remove("imoNo");
+        await Error(52703, () => Operate(db, actor, "ships", "CREATE", Guid.NewGuid(), data: input.ToJsonString()));
+        input = JsonNode.Parse(Input(detail))!; input["fields"]!["mmsi"] = null;
+        await Error(52703, () => Operate(db, actor, "ships", "CREATE", Guid.NewGuid(), data: input.ToJsonString()));
+        input = JsonNode.Parse(Input(detail))!; input["fields"]!["grossTonnage"] = "0.00000000001";
+        await Error(52703, () => Operate(db, actor, "ships", "CREATE", Guid.NewGuid(), data: input.ToJsonString()));
+        input = JsonNode.Parse(Input(detail))!; input["fields"]!["lengthM"] = "180.0000000000000000001";
+        await Error(52703, () => Operate(db, actor, "ships", "CREATE", Guid.NewGuid(), data: input.ToJsonString()));
+        var companyInput = JsonNode.Parse(CompanyInput("LONG"))!; companyInput["fields"]!["contactName"] = new string('x', 4001);
+        await Error(52703, () => Operate(db, actor, "companies", "CREATE", Guid.NewGuid(), data: companyInput.ToJsonString()));
+        companyInput = JsonNode.Parse(CompanyInput("LOWER"))!; companyInput["status"] = "active";
+        await Error(52703, () => Operate(db, actor, "companies", "CREATE", Guid.NewGuid(), data: companyInput.ToJsonString()));
+        foreach (var role in new[] { "DISPATCHER", "REVIEWER", "RECORDER" })
+        {
+            var deniedActor = await Admin(db, role);
+            await Error(52702, () => Read(db, deniedActor, "companies"));
+            await Error(52702, () => Operate(db, deniedActor, "companies", "CREATE", Guid.NewGuid(), data: CompanyInput("NO-" + role)));
+        }
+    }
+
+    [Fact]
+    public async Task TwoAdministratorsCannotDisableEachOtherLeavingNoUsableAdministrator()
+    {
+        await using var db = new SqlConnection(fixture.ConnectionString); var first = await Admin(db); var second = await Admin(db);
+        await db.ExecuteAsync("UPDATE dbo.user_account SET status_code='DISABLED' WHERE role_code='ADMIN' AND user_id NOT IN (@first,@second);", new { first, second });
+        using var firstDetail = await Read(db, first, "accounts", first.ToString(CultureInfo.InvariantCulture));
+        using var secondDetail = await Read(db, first, "accounts", second.ToString(CultureInfo.InvariantCulture));
+        async Task<int> Disable(long actor, long target, JsonDocument detail)
+        {
+            await using var connection = new SqlConnection(fixture.ConnectionString);
+            try { using var result = await Operate(connection, actor, "accounts", "SET_STATUS", Guid.NewGuid(), target.ToString(CultureInfo.InvariantCulture), Snap(detail), Input(detail, "DISABLED")); return 0; }
+            catch (SqlException ex) { return ex.Number; }
+        }
+        var results = await Task.WhenAll(Disable(first, second, secondDetail), Disable(second, first, firstDetail));
+        Assert.Equal(1, results.Count(value => value == 0)); Assert.Equal(1, results.Count(value => value == 52702));
+        Assert.Equal(1, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.user_account WHERE role_code='ADMIN' AND status_code='ENABLED';"));
+    }
+
+    [Fact]
+    public async Task EmptyReferencesAndHistoryAreArraysForExistingUnauditedShip()
+    {
+        await using var db = new SqlConnection(fixture.ConnectionString); var actor = await Admin(db);
+        var imo = Random.Shared.Next(1000000, 9999999).ToString(CultureInfo.InvariantCulture);
+        var ship = await db.ExecuteScalarAsync<string>("""
+            INSERT dbo.ship(imo_no,mmsi,ship_name,ship_type_item_id,length_m,breadth_m,max_draft_m,shipping_company_id,status_code)
+            SELECT @imo,CONCAT('8',@imo,'1'),N'无引用船',ship_type_item_id,180,25,10,shipping_company_id,'ACTIVE' FROM dbo.ship WHERE imo_no='9999001';
+            SELECT CONVERT(varchar(20),SCOPE_IDENTITY());
+            """, new { imo });
+        using var detail = await Read(db, actor, "ships", ship);
+        Assert.Equal(JsonValueKind.Array, detail.RootElement.GetProperty("impacts").ValueKind);
+        Assert.Empty(detail.RootElement.GetProperty("impacts").EnumerateArray());
+        Assert.Equal(JsonValueKind.Array, detail.RootElement.GetProperty("history").ValueKind);
+        Assert.Empty(detail.RootElement.GetProperty("history").EnumerateArray());
+        using var self = await Read(db, actor, "accounts", actor.ToString(CultureInfo.InvariantCulture));
+        using var reset = await Operate(db, actor, "accounts", "RESET_PASSWORD", Guid.NewGuid(), actor.ToString(CultureInfo.InvariantCulture), Snap(self), hash: new byte[] { 1, 2, 3, 4 });
+        using var history = await Read(db, actor, "accounts", actor.ToString(CultureInfo.InvariantCulture));
+        Assert.Empty(history.RootElement.GetProperty("history")[0].GetProperty("changes").EnumerateArray());
+    }
+
     private static string CompanyInput(string code, string name = "测试公司") => JsonSerializer.Serialize(new { code, name, status = "ACTIVE", fields = new { contactName = "联系人", contactPhone = "021-1234" } });
     private static string Snap(JsonDocument detail) => detail.RootElement.GetProperty("snapshot").GetString()!;
     private static string Input(JsonDocument detail, string? status = null)
@@ -220,12 +339,12 @@ public sealed class ReferenceDataSqlTests(AppointmentDatabaseFixture fixture) : 
         return (result.RootElement.GetProperty("id").GetString()!, input);
     }
 
-    private static async Task<long> Admin(SqlConnection db) => await db.ExecuteScalarAsync<long>("""
+    private static async Task<long> Admin(SqlConnection db, string role = "ADMIN") => await db.ExecuteScalarAsync<long>("""
         DECLARE @id bigint;
         INSERT dbo.user_account(username,display_name,role_code,password_hash,status_code)
-        VALUES(CONCAT('r-admin-',NEWID()),N'资料测试管理员','ADMIN',CRYPT_GEN_RANDOM(32),'ENABLED');
+        VALUES(CONCAT('r-admin-',NEWID()),N'资料测试管理员',@role,CRYPT_GEN_RANDOM(32),'ENABLED');
         SELECT CONVERT(bigint,SCOPE_IDENTITY());
-        """);
+        """, new { role });
 
     private static async Task<JsonDocument> Read(SqlConnection db, long actor, string kind, string? id = null,
         string keyword = "", string status = "", long? parent = null, int page = 1, int size = 20) => JsonDocument.Parse(

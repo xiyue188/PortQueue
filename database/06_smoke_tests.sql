@@ -13,7 +13,9 @@ IF (SELECT COUNT(*) FROM sys.tables WHERE schema_id=SCHEMA_ID('dbo') AND is_ms_s
     THROW 53020,'Expected 21 business tables.',1;
 IF (SELECT COUNT(*) FROM sys.views WHERE schema_id=SCHEMA_ID('dbo') AND is_ms_shipped=0)<>3
     THROW 53021,'Expected 3 business views.',1;
-IF (SELECT COUNT(*) FROM sys.procedures WHERE schema_id=SCHEMA_ID('dbo') AND is_ms_shipped=0)<>29
+IF (SELECT COUNT(*) FROM sys.procedures WHERE schema_id=SCHEMA_ID('dbo') AND is_ms_shipped=0)<>30
+    OR OBJECT_ID('dbo.usp_read_account','P') IS NULL
+    OR OBJECT_ID('dbo.usp_write_reference_governance','P') IS NULL
     OR OBJECT_ID('dbo.usp_write_reference_facility','P') IS NULL
     OR OBJECT_ID('dbo.usp_query_reference_data','P') IS NULL
     OR OBJECT_ID('dbo.usp_operate_reference_data','P') IS NULL
@@ -29,7 +31,7 @@ IF (SELECT COUNT(*) FROM sys.procedures WHERE schema_id=SCHEMA_ID('dbo') AND is_
     OR OBJECT_ID('dbo.fn_berth_recompilation','IF') IS NULL
     OR OBJECT_ID('dbo.usp_get_appointment_resubmissions','P') IS NULL
     OR OBJECT_ID('dbo.usp_operate_berth_plan','P') IS NULL OR OBJECT_ID('dbo.usp_get_berth_request','P') IS NULL
-    THROW 53022,'Expected 29 procedures after reference-data deployment.',1;
+    THROW 53022,'Expected 30 procedures after reference-data deployment.',1;
 IF (SELECT COUNT(*) FROM sys.triggers WHERE parent_class=1 AND is_ms_shipped=0)<>8
     THROW 53023,'Expected 8 table triggers.',1;
 IF EXISTS(SELECT 1 FROM sys.foreign_keys WHERE is_disabled=1 OR is_not_trusted=1)
