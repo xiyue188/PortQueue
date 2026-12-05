@@ -31,7 +31,7 @@ async function mock(page: Page, role = 'ADMIN', mode = '') {
       return respond(receipt)
     }
     const rows = records[kind] ?? []
-    if (parts[4]) { const row = rows.find(r => r.id === parts[4]); return row ? respond({ record: row, snapshot, impacts: [{ id: 'impact-1', label: '当前引用', detail: '关联记录保留，变更由事务重验。', appointmentId: null }], history: [{ id: '1', action: 'CREATE', actorName: '管理员', recordedAt: stamp, reason: '登记资料', changes: [] }] }) : respond({}, 404) }
+    if (parts[4]) { const row = rows.find(r => r.id === parts[4]); return row ? respond({ record: row, snapshot, impacts: [{ id: 'impact-1', label: '当前引用', detail: '关联记录保留，变更由事务重验。', appointmentId: null }], history: [{ id: '1', action: 'CREATE', actorName: '管理员', recordedAt: stamp, reason: '登记资料', changes: kind === 'accounts' ? [{ field: 'fields.roleCode', before: 'Recorder', after: 'Dispatcher' }, { field: 'status', before: 'LOCKED', after: 'ENABLED' }] : [] }] }) : respond({}, 404) }
     const q = url.searchParams, keyword = q.get('keyword') ?? '', status = q.get('status'), p = Number(q.get('page') ?? 1), pageSize = Number(q.get('pageSize') ?? 20), filtered = rows.filter(r => (!keyword || r.name.includes(keyword) || r.code.includes(keyword)) && (!status || r.status === status))
     return respond({ kind, page: p, pageSize, totalCount: filtered.length, items: filtered.slice((p - 1) * pageSize, p * pageSize) })
   })
@@ -132,3 +132,7 @@ test('400字段错误保留草稿并展示具体恢复原因', async ({ page }) 
 })
 
 
+
+test('账号历史固定角色和状态中文化，业务名称快照保持原值', async ({ page }) => {
+  await mock(page); await page.goto('/#reference-data'); await page.getByRole('button', { name: '字典与账号', exact: true }).click(); await page.getByRole('button', { name: '账号', exact: true }).click(); await page.locator('.rd-history summary').click(); await expect(page.locator('.rd-history')).toContainText('记录员 → 调度员'); await expect(page.locator('.rd-history')).toContainText('锁定 → 启用'); await expect(page.locator('.rd-history')).not.toContainText('fields.roleCode')
+})
