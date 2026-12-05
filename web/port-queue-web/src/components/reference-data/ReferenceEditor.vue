@@ -6,13 +6,14 @@ import type { ReferenceAction, ReferenceCommand, ReferenceDetail, ReferenceInput
 import { schemaFor, statusName } from '../../utils/referenceDataSchema'
 import ReferencePicker from './ReferencePicker.vue'
 import ReferenceShipTypes from './ReferenceShipTypes.vue'
+import PortIcon from '../PortIcon.vue'
 const props = defineProps<{ kind: ReferenceKind; session: SessionClient }>()
 const emit = defineEmits<{ saved: [receipt: ReferenceReceipt]; unknown: [key: string]; reload: []; unauthorized: [] }>()
 const dialog = ref<HTMLDialogElement>(), form = ref<HTMLFormElement>(), base = ref<ReferenceDetail>(), action = ref<ReferenceAction>('CREATE'), preview = ref(false), busy = ref(false), error = ref(''), reason = ref(''), password = ref(''), discard = ref(false), stale = ref(false)
 const draft = reactive<ReferenceInput>({ code: '', name: '', status: '', fields: {} }), names = reactive<Record<string, string>>({})
 const schema = computed(() => schemaFor(props.kind)), title = computed(() => action.value === 'SET_STATUS' ? `${statusName(props.kind, draft.status)}${schema.value.label}` : action.value === 'RESET_PASSWORD' ? '重置账号密码' : `${action.value === 'CREATE' ? '新增' : '编辑'}${schema.value.label}`)
 let controller: AbortController | undefined, sequence = 0, key = '', returnFocus: HTMLElement | null = null
-const display = (field: string, value: string | null | undefined, prior = false) => field === 'status' ? statusName(props.kind, value ?? '') : schema.value.fields.find(f => f.key === field)?.reference ? (prior ? base.value?.record.fields[field === 'shipTypeItemId' ? 'shipTypeName' : field === 'shippingCompanyId' ? 'shippingCompanyName' : field === 'portId' ? 'portName' : field === 'supportedShipTypeIds' ? 'supportedShipTypeNames' : 'terminalName'] : names[field]) || (value ? '已选资料' : '—') : value || '—'
+const display = (field: string, value: string | null | undefined, prior = false) => field === 'status' ? statusName(props.kind, value ?? '') : schema.value.fields.find(f => f.key === field)?.options?.find(option => option.code === value)?.name ?? (schema.value.fields.find(f => f.key === field)?.reference ? (prior ? base.value?.record.fields[field === 'shipTypeItemId' ? 'shipTypeName' : field === 'shippingCompanyId' ? 'shippingCompanyName' : field === 'portId' ? 'portName' : field === 'supportedShipTypeIds' ? 'supportedShipTypeNames' : 'terminalName'] : names[field]) || (value ? '已选资料' : '—') : value || '—')
 const changes = computed(() => {
   if (action.value === 'RESET_PASSWORD') return [{ label: '密码', before: '现有密码', after: '重置并使旧会话失效' }]
   const rows = [{ key: 'name', label: '名称', value: draft.name }, { key: 'code', label: schema.value.codeLabel, value: draft.code }, { key: 'status', label: '状态', value: draft.status }, ...schema.value.fields.map(f => ({ key: f.key, label: f.label, value: draft.fields[f.key] }))]
@@ -42,6 +43,7 @@ function review() {
       const value = draft.fields[f.key] ?? ''
       if (f.required && !value) { error.value = `请填写或选择${f.label}。`; return }
       if (f.numeric && value && (!/^\d+(?:\.\d+)?$/.test(value) || Number(value) < 0 || (Number(value) === 0 && !['grossTonnage','sortNo'].includes(f.key)))) { error.value = `${f.label}数值无效。`; return }
+      if (['sortNo','capacityVesselCount'].includes(f.key) && value && !/^\d+$/.test(value)) { error.value = `${f.label}须为整数。`; return }
     }
     if (!changes.value.length) { error.value = '资料没有变化。'; return }
   }
@@ -50,6 +52,7 @@ function review() {
 async function save() {
   if (busy.value || props.session.session.value?.user?.roleCode !== 'ADMIN') return
   if (!reason.value.trim()) { error.value = '请填写办理原因。'; return }
+  if ((action.value === 'RESET_PASSWORD' || (props.kind === 'accounts' && action.value === 'CREATE')) && (password.value.length < 6 || password.value.length > 128)) { preview.value = false; error.value = '请重新填写 6—128 个字符的新密码。'; return }
   const command: ReferenceCommand = { action: action.value, requestKey: key, reason: reason.value.trim(), ...(base.value ? { id: base.value.record.id, expectedSnapshot: base.value.snapshot } : {}),
     ...(action.value === 'RESET_PASSWORD' ? { password: password.value } : { data: { code: draft.code.trim(), name: draft.name.trim(), status: draft.status, fields: Object.fromEntries(Object.entries(draft.fields).map(([k,v]) => [k, v?.trim() || null])) } }), ...(props.kind === 'accounts' && action.value === 'CREATE' ? { password: password.value } : {}) }
   controller = new AbortController(); const current = ++sequence; busy.value = true; error.value = ''
@@ -72,16 +75,16 @@ defineExpose({ open, close })
 </script>
 <template>
   <dialog ref="dialog" class="rd-dialog" aria-labelledby="rd-editor-title" @cancel.prevent="requestClose">
-    <header><h2 id="rd-editor-title">{{ title }}</h2><button type="button" class="rd-icon" :disabled="busy" aria-label="关闭资料编辑" @click="requestClose">×</button></header>
+    <header><h2 id="rd-editor-title">{{ title }}</h2><button type="button" class="rd-icon" :disabled="busy" aria-label="关闭资料编辑" @click="requestClose"><PortIcon name="close" :size="20" /></button></header>
     <template v-if="discard"><p>尚未保存的内容将被清除。</p><footer><button class="rd-secondary" @click="discard = false">继续编辑</button><button class="rd-primary" @click="close">放弃修改</button></footer></template>
     <template v-else>
       <form v-if="!preview" ref="form" @submit.prevent="review"><div v-if="action !== 'RESET_PASSWORD' && action !== 'SET_STATUS'" class="rd-form-grid">
         <label v-if="kind !== 'ships'" class="rd-field">{{ schema.codeLabel }}<input v-model="draft.code" required maxlength="30" :readonly="action !== 'CREATE'" /></label>
-        <label class="rd-field">{{ schema.label }}名称<input v-model="draft.name" required :maxlength="kind === 'companies' ? 150 : 100" /></label>
+        <label class="rd-field">{{ kind === 'accounts' ? '姓名' : `${schema.label}名称` }}<input v-model="draft.name" required :maxlength="kind === 'companies' ? 150 : kind === 'accounts' ? 50 : 100" /></label>
         <label v-for="field in schema.fields" :key="field.key" class="rd-field" :class="{ full: field.multiline }">{{ field.label }}
-          <ReferenceShipTypes v-if="field.key === 'supportedShipTypeIds'" v-model="draft.fields[field.key] as string" :names="names[field.key]" @names="value => names[field.key] = value" />
-          <ReferencePicker v-else-if="field.reference" v-model="draft.fields[field.key] as string" :kind="field.reference" :label="field.label" :initial-name="names[field.key]" :disabled="field.stable && action !== 'CREATE'" :required="field.required" :status="['ports','ship-types'].includes(field.reference) ? 'ENABLED' : field.reference === 'terminals' ? 'AVAILABLE' : 'ACTIVE'" @selected="row => names[field.key] = row.name" />
-          <select v-else-if="field.options" v-model="draft.fields[field.key]" :disabled="field.stable && action !== 'CREATE'" :required="field.required"><option value="">请选择</option><option v-for="option in field.options" :key="option.code" :value="option.code">{{ option.name }}</option></select>
+          <ReferenceShipTypes v-if="field.key === 'supportedShipTypeIds'" v-model="draft.fields[field.key] as string" :names="names[field.key]" @names="value => names[field.key] = value" @unauthorized="close(); emit('unauthorized')" />
+          <ReferencePicker v-else-if="field.reference" v-model="draft.fields[field.key] as string" :kind="field.reference" :label="field.label" :initial-name="names[field.key]" :disabled="field.stable && action !== 'CREATE'" :required="field.required" :status="['ports','ship-types'].includes(field.reference) ? 'ENABLED' : field.reference === 'terminals' ? 'AVAILABLE' : 'ACTIVE'" @selected="row => names[field.key] = row.name" @unauthorized="close(); emit('unauthorized')" />
+          <select v-else-if="field.options" v-model="draft.fields[field.key]" :aria-label="field.label" :disabled="field.stable && action !== 'CREATE'" :required="field.required"><option value="">请选择</option><option v-for="option in field.options" :key="option.code" :value="option.code">{{ option.name }}</option></select>
           <textarea v-else-if="field.multiline" v-model="draft.fields[field.key] as string" :maxlength="field.maxLength ?? 500" rows="3"></textarea>
           <input v-else v-model="draft.fields[field.key]" :required="field.required" :readonly="(field.stable && action !== 'CREATE') || (kind === 'ports' && draft.code === 'SH-YS' && field.key === 'timezone' && action !== 'CREATE')" :inputmode="field.numeric ? 'decimal' : undefined" :maxlength="field.maxLength ?? (field.numeric ? 24 : 100)" />
         </label>

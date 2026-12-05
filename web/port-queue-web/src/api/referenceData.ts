@@ -24,8 +24,9 @@ async function request<T>(path: string, signal: AbortSignal, valid: (v: unknown)
   try { value = await response.json() } catch { if (response.ok) throw new ReferenceError('服务响应未能核实，请核对办理结果。', 0) }
   if (!response.ok) {
     const problem = object(value) ? value : {}
+    const fieldErrors = object(problem.errors) ? Object.values(problem.errors).flat().filter((error): error is string => typeof error === 'string').slice(0, 3).join('；') : ''
     throw new ReferenceError(response.status === 401 ? '登录已过期，请重新登录。' : response.status === 403 ? '当前账号无基础资料管理权限。'
-      : typeof problem.detail === 'string' ? problem.detail : typeof problem.title === 'string' ? problem.title : '资料暂时无法读取，请重试。', response.status, typeof problem.code === 'string' ? problem.code : '')
+      : fieldErrors || (typeof problem.detail === 'string' ? problem.detail : typeof problem.title === 'string' ? problem.title : '资料暂时无法读取，请重试。'), response.status, typeof problem.code === 'string' ? problem.code : '')
   }
   if (!valid(value)) throw new ReferenceError('资料响应格式异常，请重新读取。', command ? 0 : 502)
   return value as T

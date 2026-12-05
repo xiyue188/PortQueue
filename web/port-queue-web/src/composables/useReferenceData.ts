@@ -9,7 +9,7 @@ export function useReferenceData(active: ComputedRef<boolean>, session: SessionC
   const allowed = computed(() => session.session.value?.user?.roleCode === 'ADMIN')
   let sequence = 0, detailSequence = 0, listController: AbortController | undefined, detailController: AbortController | undefined
   function stop() { sequence++; detailSequence++; listController?.abort(); detailController?.abort(); loading.value = false; detailLoading.value = false }
-  async function unauthorized(failure: unknown) { if (failure instanceof ReferenceError && failure.status === 401) { clear(); await session.refresh() } }
+  async function unauthorized(failure: unknown) { if (failure instanceof ReferenceError && [401,403].includes(failure.status)) { clear(); await session.refresh() } }
   async function load(next = { ...(state.value.pending ?? state.value.query) }) {
     if (!active.value || !allowed.value || document.hidden) return
     listController?.abort(); const request = new AbortController(); listController = request; const current = ++sequence, targetKind = kind.value, target = states[targetKind]
@@ -35,7 +35,7 @@ export function useReferenceData(active: ComputedRef<boolean>, session: SessionC
   function invalidate() { stop(); for (const k of referenceKinds) states[k].stale = true; detail.value = undefined; if (active.value && allowed.value && !document.hidden) { void load(); if (state.value.selectedId) void select(state.value.selectedId) } }
   function resume() { if (active.value && allowed.value && !document.hidden) { if (state.value.stale || state.value.pending) void load(); if (state.value.selectedId && !detail.value) void select(state.value.selectedId) } else stop() }
   watch([active, allowed], resume, { immediate: true })
-  watch(() => session.session.value?.user?.userId, () => { clear(); resume() })
+  watch(() => session.session.value?.user, () => { clear(); resume() })
   watch(kind, () => { stop(); detail.value = undefined; error.value = ''; detailError.value = ''; resume() })
   document.addEventListener('visibilitychange', resume)
   onScopeDispose(() => { stop(); document.removeEventListener('visibilitychange', resume) })

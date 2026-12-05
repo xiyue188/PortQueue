@@ -16,6 +16,10 @@ export const referenceSchemas: Partial<Record<ReferenceKind, ReferenceSchema>> =
     { key: 'portId', label: '所属港口', reference: 'ports', stable: true, required: true }, { key: 'anchorageTypeCode', label: '锚地类型代码', required: true, maxLength: 30 }, { key: 'capacityVesselCount', label: '容纳艘数', numeric: true }, { key: 'longitude', label: '经度' }, { key: 'latitude', label: '纬度' }] },
   berths: { label: '泊位', codeLabel: '泊位代码', keyword: '泊位名称、代码', statuses: [{ code: 'AVAILABLE', name: '可用' }, { code: 'MAINTENANCE', name: '维护' }, { code: 'DISABLED', name: '停用' }], parent: { kind: 'terminals', label: '码头' }, fields: [
     { key: 'terminalId', label: '所属码头', reference: 'terminals', stable: true, required: true }, { key: 'berthTypeCode', label: '泊位类型代码', maxLength: 30 }, { key: 'lengthM', label: '泊位长度 (m)', numeric: true, required: true }, { key: 'maxDraftM', label: '最大吃水 (m)', numeric: true, required: true }, { key: 'maxDwt', label: '最大载重吨 (t)', numeric: true }, { key: 'supportedShipTypeIds', label: '支持船型', reference: 'ship-types' }, { key: 'remark', label: '备注', multiline: true, maxLength: 500 }] },
+  'ship-types': { label: '船型', codeLabel: '船型代码', keyword: '船型名称、代码', statuses: [{ code: 'ENABLED', name: '启用' }, { code: 'DISABLED', name: '停用' }], fields: [
+    { key: 'sortNo', label: '排序', numeric: true, required: true }, { key: 'description', label: '说明', multiline: true, maxLength: 200 }] },
+  accounts: { label: '账号', codeLabel: '用户名', keyword: '姓名、用户名', statuses: [{ code: 'ENABLED', name: '启用' }, { code: 'LOCKED', name: '锁定' }, { code: 'DISABLED', name: '停用' }], fields: [
+    { key: 'roleCode', label: '角色', required: true, options: [{ code: 'ADMIN', name: '管理员' }, { code: 'DISPATCHER', name: '调度员' }, { code: 'REVIEWER', name: '审核员' }, { code: 'RECORDER', name: '记录员' }] }, { key: 'phone', label: '联系电话', maxLength: 30 }] },
 }
 export const schemaFor = (kind: ReferenceKind) => referenceSchemas[kind]!
 export const statusName = (kind: ReferenceKind, status: string) => schemaFor(kind).statuses.find(s => s.code === status)?.name ?? status
