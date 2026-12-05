@@ -221,3 +221,9 @@
 .rd-role-section h3{font-size:19px}
 .rd-account-identity{padding-top:32px;padding-bottom:27px}
 }
+.rd-receipt-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;flex:none}
+.rd-pending-receipts{font-size:13px;color:#365773;background:#edf6fb;padding:10px 14px;border-radius:7px}
+.rd-pending-receipts summary{cursor:pointer}
+.rd-pending-receipts ul{list-style:none;padding:0;margin:8px 0 0;max-height:140px;overflow:auto;scrollbar-width:thin}
+.rd-pending-receipts li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:5px 0}
+.rd-pending-receipts li>span{min-width:0;overflow-wrap:anywhere}

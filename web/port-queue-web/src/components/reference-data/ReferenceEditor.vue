@@ -2,17 +2,18 @@
 import { computed, nextTick, onScopeDispose, reactive, ref, watch } from 'vue'
 import { operateReference, ReferenceError } from '../../api/referenceData'
 import type { SessionClient } from '../../composables/useSession'
-import type { ReferenceAction, ReferenceCommand, ReferenceDetail, ReferenceInput, ReferenceKind, ReferenceReceipt } from '../../types/referenceData'
+import type { PendingReferenceReceipt, ReferenceAction, ReferenceCommand, ReferenceDetail, ReferenceInput, ReferenceKind, ReferenceReceipt } from '../../types/referenceData'
 import { schemaFor, statusName } from '../../utils/referenceDataSchema'
 import ReferencePicker from './ReferencePicker.vue'
 import ReferenceShipTypes from './ReferenceShipTypes.vue'
 import PortIcon from '../PortIcon.vue'
 const props = defineProps<{ kind: ReferenceKind; session: SessionClient }>()
-const emit = defineEmits<{ saved: [receipt: ReferenceReceipt]; unknown: [key: string]; reload: []; unauthorized: [] }>()
+const emit = defineEmits<{ saved: [receipt: ReferenceReceipt]; unknown: [pending: PendingReferenceReceipt]; reload: []; unauthorized: [] }>()
 const dialog = ref<HTMLDialogElement>(), form = ref<HTMLFormElement>(), base = ref<ReferenceDetail>(), action = ref<ReferenceAction>('CREATE'), preview = ref(false), busy = ref(false), error = ref(''), reason = ref(''), password = ref(''), discard = ref(false), stale = ref(false)
 const draft = reactive<ReferenceInput>({ code: '', name: '', status: '', fields: {} }), names = reactive<Record<string, string>>({})
 const schema = computed(() => schemaFor(props.kind)), title = computed(() => action.value === 'SET_STATUS' ? `${statusName(props.kind, draft.status)}${schema.value.label}` : action.value === 'RESET_PASSWORD' ? '重置账号密码' : `${action.value === 'CREATE' ? '新增' : '编辑'}${schema.value.label}`)
 let controller: AbortController | undefined, sequence = 0, key = '', returnFocus: HTMLElement | null = null
+let submitted: PendingReferenceReceipt | undefined
 const display = (field: string, value: string | null | undefined, prior = false) => field === 'status' ? statusName(props.kind, value ?? '') : schema.value.fields.find(f => f.key === field)?.options?.find(option => option.code === value)?.name ?? (schema.value.fields.find(f => f.key === field)?.reference ? (prior ? base.value?.record.fields[field === 'shipTypeItemId' ? 'shipTypeName' : field === 'shippingCompanyId' ? 'shippingCompanyName' : field === 'portId' ? 'portName' : field === 'supportedShipTypeIds' ? 'supportedShipTypeNames' : 'terminalName'] : names[field]) || (value ? '已选资料' : '—') : value || '—')
 const changes = computed(() => {
   if (action.value === 'RESET_PASSWORD') return [{ label: '密码', before: '现有密码', after: '重置并使旧会话失效' }]
@@ -20,8 +21,12 @@ const changes = computed(() => {
   return rows.filter(row => action.value !== 'SET_STATUS' || row.key === 'status').filter(row => !base.value || (row.value ?? '') !== ((['name', 'code', 'status'].includes(row.key) ? base.value.record[row.key as 'name' | 'code' | 'status'] : base.value.record.fields[row.key]) ?? ''))
     .map(row => ({ label: row.label, before: base.value ? display(row.key, ['name', 'code', 'status'].includes(row.key) ? base.value.record[row.key as 'name' | 'code' | 'status'] : base.value.record.fields[row.key], true) : '—', after: display(row.key, row.value) }))
 })
-function clear() { sequence++; controller?.abort(); busy.value = false; password.value = ''; reason.value = ''; error.value = ''; discard.value = false; stale.value = false; base.value = undefined; draft.fields = {}; Object.keys(names).forEach(k => delete names[k]); dialog.value?.close() }
-function close() { clear(); returnFocus?.focus({ preventScroll: true }) }
+function clear() { sequence++; controller?.abort(); submitted = undefined; busy.value = false; password.value = ''; reason.value = ''; error.value = ''; discard.value = false; stale.value = false; base.value = undefined; draft.fields = {}; Object.keys(names).forEach(k => delete names[k]); dialog.value?.close() }
+function close() {
+  // 关闭在途请求只能停止等待，不能断言数据库未写入。先保存回执定位，再清密码与草稿。
+  if (busy.value && submitted) emit('unknown', { ...submitted })
+  clear(); returnFocus?.focus({ preventScroll: true })
+}
 function requestClose() { if (busy.value) return; if (!preview.value && (draft.name || reason.value || password.value)) discard.value = true; else close() }
 async function open(operation: ReferenceAction, detail?: ReferenceDetail) {
   clear(); returnFocus = document.activeElement as HTMLElement; action.value = operation; base.value = detail; key = crypto.randomUUID(); preview.value = operation === 'SET_STATUS'
@@ -56,20 +61,22 @@ async function save() {
   const command: ReferenceCommand = { action: action.value, requestKey: key, reason: reason.value.trim(), ...(base.value ? { id: base.value.record.id, expectedSnapshot: base.value.snapshot } : {}),
     ...(action.value === 'RESET_PASSWORD' ? { password: password.value } : { data: { code: draft.code.trim(), name: draft.name.trim(), status: draft.status, fields: Object.fromEntries(Object.entries(draft.fields).map(([k,v]) => [k, v?.trim() || null])) } }), ...(props.kind === 'accounts' && action.value === 'CREATE' ? { password: password.value } : {}) }
   controller = new AbortController(); const current = ++sequence; busy.value = true; error.value = ''
-  try { const result = await operateReference(props.kind, command, props.session.session.value?.csrfToken ?? '', controller.signal); if (current === sequence) { close(); emit('saved', result) } }
+  submitted = { requestKey: key, kind: props.kind, id: base.value?.record.id, name: draft.name.trim() }
+  try { const result = await operateReference(props.kind, command, props.session.session.value?.csrfToken ?? '', controller.signal); if (current === sequence) { submitted = undefined; close(); emit('saved', result) } }
   catch (failure) {
     if (current !== sequence) return
     password.value = ''
     if (failure instanceof ReferenceError && failure.status > 0 && failure.status < 500) {
+      submitted = undefined
       error.value = failure.message
       if (failure.status === 401 || failure.status === 403) { close(); emit('unauthorized') }
       else if (failure.code === 'REFERENCE_SNAPSHOT_CHANGED') { stale.value = true; preview.value = false; error.value = '资料或关联业务已变化，请读取最新资料后重新核对。' }
       else if (action.value === 'RESET_PASSWORD') preview.value = false
-    } else { const pendingKey = key; close(); emit('unknown', pendingKey) }
+    } else close()
   } finally { if (current === sequence) busy.value = false }
 }
 watch(() => props.session.session.value?.user, () => clear())
-watch(() => props.kind, clear)
+watch(() => props.kind, close)
 onScopeDispose(clear)
 defineExpose({ open, close })
 </script>

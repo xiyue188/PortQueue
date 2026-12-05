@@ -11,5 +11,7 @@ export interface ReferenceDetail { record: ReferenceRecord; snapshot: string; im
 export type ReferenceAction = 'CREATE' | 'UPDATE' | 'SET_STATUS' | 'RESET_PASSWORD'
 export interface ReferenceCommand { action: ReferenceAction; requestKey: string; id?: string; expectedSnapshot?: string; data?: ReferenceInput; reason: string; password?: string }
 export interface ReferenceReceipt { kind: ReferenceKind; id: string; action: ReferenceAction; replayed: boolean }
+// 仅保留本会话中已发出请求的定位信息；不保存命令正文或密码。
+export interface PendingReferenceReceipt { requestKey: string; kind: ReferenceKind; id?: string; name: string }
 export interface ReferenceField { key: string; label: string; required?: boolean; stable?: boolean; numeric?: boolean; maxLength?: number; reference?: ReferenceKind; options?: Array<{ code: string; name: string }>; multiline?: boolean }
 export interface ReferenceSchema { label: string; codeLabel: string; keyword: string; statuses: Array<{ code: string; name: string }>; fields: ReferenceField[]; parent?: { kind: ReferenceKind; label: string } }
