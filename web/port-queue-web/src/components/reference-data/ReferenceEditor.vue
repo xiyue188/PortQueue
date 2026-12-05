@@ -5,17 +5,18 @@ import type { SessionClient } from '../../composables/useSession'
 import type { ReferenceAction, ReferenceCommand, ReferenceDetail, ReferenceInput, ReferenceKind, ReferenceReceipt } from '../../types/referenceData'
 import { schemaFor, statusName } from '../../utils/referenceDataSchema'
 import ReferencePicker from './ReferencePicker.vue'
+import ReferenceShipTypes from './ReferenceShipTypes.vue'
 const props = defineProps<{ kind: ReferenceKind; session: SessionClient }>()
 const emit = defineEmits<{ saved: [receipt: ReferenceReceipt]; unknown: [key: string]; reload: []; unauthorized: [] }>()
 const dialog = ref<HTMLDialogElement>(), form = ref<HTMLFormElement>(), base = ref<ReferenceDetail>(), action = ref<ReferenceAction>('CREATE'), preview = ref(false), busy = ref(false), error = ref(''), reason = ref(''), password = ref(''), discard = ref(false), stale = ref(false)
 const draft = reactive<ReferenceInput>({ code: '', name: '', status: '', fields: {} }), names = reactive<Record<string, string>>({})
 const schema = computed(() => schemaFor(props.kind)), title = computed(() => action.value === 'SET_STATUS' ? `${statusName(props.kind, draft.status)}${schema.value.label}` : action.value === 'RESET_PASSWORD' ? '重置账号密码' : `${action.value === 'CREATE' ? '新增' : '编辑'}${schema.value.label}`)
 let controller: AbortController | undefined, sequence = 0, key = '', returnFocus: HTMLElement | null = null
-const display = (field: string, value: string | null | undefined, prior = false) => field === 'status' ? statusName(props.kind, value ?? '') : schema.value.fields.find(f => f.key === field)?.reference ? (prior ? base.value?.record.fields[field === 'shipTypeItemId' ? 'shipTypeName' : field === 'shippingCompanyId' ? 'shippingCompanyName' : field === 'portId' ? 'portName' : 'terminalName'] : names[field]) ?? '已选资料' : value || '—'
+const display = (field: string, value: string | null | undefined, prior = false) => field === 'status' ? statusName(props.kind, value ?? '') : schema.value.fields.find(f => f.key === field)?.reference ? (prior ? base.value?.record.fields[field === 'shipTypeItemId' ? 'shipTypeName' : field === 'shippingCompanyId' ? 'shippingCompanyName' : field === 'portId' ? 'portName' : field === 'supportedShipTypeIds' ? 'supportedShipTypeNames' : 'terminalName'] : names[field]) || (value ? '已选资料' : '—') : value || '—'
 const changes = computed(() => {
   if (action.value === 'RESET_PASSWORD') return [{ label: '密码', before: '现有密码', after: '重置并使旧会话失效' }]
   const rows = [{ key: 'name', label: '名称', value: draft.name }, { key: 'code', label: schema.value.codeLabel, value: draft.code }, { key: 'status', label: '状态', value: draft.status }, ...schema.value.fields.map(f => ({ key: f.key, label: f.label, value: draft.fields[f.key] }))]
-  return rows.filter(row => action.value !== 'SET_STATUS' || row.key === 'status').filter(row => !base.value || row.value !== (['name', 'code', 'status'].includes(row.key) ? base.value.record[row.key as 'name' | 'code' | 'status'] : base.value.record.fields[row.key]))
+  return rows.filter(row => action.value !== 'SET_STATUS' || row.key === 'status').filter(row => !base.value || (row.value ?? '') !== ((['name', 'code', 'status'].includes(row.key) ? base.value.record[row.key as 'name' | 'code' | 'status'] : base.value.record.fields[row.key]) ?? ''))
     .map(row => ({ label: row.label, before: base.value ? display(row.key, ['name', 'code', 'status'].includes(row.key) ? base.value.record[row.key as 'name' | 'code' | 'status'] : base.value.record.fields[row.key], true) : '—', after: display(row.key, row.value) }))
 })
 function clear() { sequence++; controller?.abort(); busy.value = false; password.value = ''; reason.value = ''; error.value = ''; discard.value = false; stale.value = false; base.value = undefined; draft.fields = {}; Object.keys(names).forEach(k => delete names[k]); dialog.value?.close() }
@@ -40,7 +41,7 @@ function review() {
     for (const f of schema.value.fields) {
       const value = draft.fields[f.key] ?? ''
       if (f.required && !value) { error.value = `请填写或选择${f.label}。`; return }
-      if (f.numeric && value && (!/^\d+(?:\.\d+)?$/.test(value) || Number(value) <= 0)) { error.value = `${f.label}须为正数。`; return }
+      if (f.numeric && value && (!/^\d+(?:\.\d+)?$/.test(value) || Number(value) < 0 || (Number(value) === 0 && !['grossTonnage','sortNo'].includes(f.key)))) { error.value = `${f.label}数值无效。`; return }
     }
     if (!changes.value.length) { error.value = '资料没有变化。'; return }
   }
@@ -50,7 +51,7 @@ async function save() {
   if (busy.value || props.session.session.value?.user?.roleCode !== 'ADMIN') return
   if (!reason.value.trim()) { error.value = '请填写办理原因。'; return }
   const command: ReferenceCommand = { action: action.value, requestKey: key, reason: reason.value.trim(), ...(base.value ? { id: base.value.record.id, expectedSnapshot: base.value.snapshot } : {}),
-    ...(action.value === 'RESET_PASSWORD' ? { password: password.value } : { data: { code: draft.code.trim(), name: draft.name.trim(), status: draft.status, fields: { ...draft.fields } } }) }
+    ...(action.value === 'RESET_PASSWORD' ? { password: password.value } : { data: { code: draft.code.trim(), name: draft.name.trim(), status: draft.status, fields: Object.fromEntries(Object.entries(draft.fields).map(([k,v]) => [k, v?.trim() || null])) } }), ...(props.kind === 'accounts' && action.value === 'CREATE' ? { password: password.value } : {}) }
   controller = new AbortController(); const current = ++sequence; busy.value = true; error.value = ''
   try { const result = await operateReference(props.kind, command, props.session.session.value?.csrfToken ?? '', controller.signal); if (current === sequence) { close(); emit('saved', result) } }
   catch (failure) {
@@ -59,7 +60,7 @@ async function save() {
     if (failure instanceof ReferenceError && failure.status > 0 && failure.status < 500) {
       error.value = failure.message
       if (failure.status === 401 || failure.status === 403) { close(); emit('unauthorized') }
-      else if (failure.code === 'SNAPSHOT_CHANGED') { stale.value = true; preview.value = false; error.value = '资料或关联业务已变化，请读取最新资料后重新核对。' }
+      else if (failure.code === 'REFERENCE_SNAPSHOT_CHANGED') { stale.value = true; preview.value = false; error.value = '资料或关联业务已变化，请读取最新资料后重新核对。' }
       else if (action.value === 'RESET_PASSWORD') preview.value = false
     } else { const pendingKey = key; close(); emit('unknown', pendingKey) }
   } finally { if (current === sequence) busy.value = false }
@@ -78,11 +79,13 @@ defineExpose({ open, close })
         <label v-if="kind !== 'ships'" class="rd-field">{{ schema.codeLabel }}<input v-model="draft.code" required maxlength="30" :readonly="action !== 'CREATE'" /></label>
         <label class="rd-field">{{ schema.label }}名称<input v-model="draft.name" required :maxlength="kind === 'companies' ? 150 : 100" /></label>
         <label v-for="field in schema.fields" :key="field.key" class="rd-field" :class="{ full: field.multiline }">{{ field.label }}
-          <ReferencePicker v-if="field.reference" v-model="draft.fields[field.key] as string" :kind="field.reference" :label="field.label" :initial-name="names[field.key]" :disabled="field.stable && action !== 'CREATE'" :required="field.required" :status="['ports','ship-types'].includes(field.reference) ? 'ENABLED' : field.reference === 'terminals' ? 'AVAILABLE' : 'ACTIVE'" @selected="row => names[field.key] = row.name" />
+          <ReferenceShipTypes v-if="field.key === 'supportedShipTypeIds'" v-model="draft.fields[field.key] as string" :names="names[field.key]" @names="value => names[field.key] = value" />
+          <ReferencePicker v-else-if="field.reference" v-model="draft.fields[field.key] as string" :kind="field.reference" :label="field.label" :initial-name="names[field.key]" :disabled="field.stable && action !== 'CREATE'" :required="field.required" :status="['ports','ship-types'].includes(field.reference) ? 'ENABLED' : field.reference === 'terminals' ? 'AVAILABLE' : 'ACTIVE'" @selected="row => names[field.key] = row.name" />
           <select v-else-if="field.options" v-model="draft.fields[field.key]" :disabled="field.stable && action !== 'CREATE'" :required="field.required"><option value="">请选择</option><option v-for="option in field.options" :key="option.code" :value="option.code">{{ option.name }}</option></select>
           <textarea v-else-if="field.multiline" v-model="draft.fields[field.key] as string" :maxlength="field.maxLength ?? 500" rows="3"></textarea>
-          <input v-else v-model="draft.fields[field.key]" :required="field.required" :readonly="field.stable && action !== 'CREATE'" :inputmode="field.numeric ? 'decimal' : undefined" :maxlength="field.maxLength ?? (field.numeric ? 24 : 100)" />
+          <input v-else v-model="draft.fields[field.key]" :required="field.required" :readonly="(field.stable && action !== 'CREATE') || (kind === 'ports' && draft.code === 'SH-YS' && field.key === 'timezone' && action !== 'CREATE')" :inputmode="field.numeric ? 'decimal' : undefined" :maxlength="field.maxLength ?? (field.numeric ? 24 : 100)" />
         </label>
+        <label v-if="!['companies','ships'].includes(kind)" class="rd-field">状态<select v-model="draft.status"><option v-for="option in schema.statuses" :key="option.code" :value="option.code" :disabled="kind === 'ports' && draft.code === 'SH-YS' && option.code === 'DISABLED'">{{ option.name }}</option></select></label>
       </div>
       <label v-if="action === 'RESET_PASSWORD' || (kind === 'accounts' && action === 'CREATE')" class="rd-field">新密码<input v-model="password" type="password" autocomplete="new-password" minlength="6" maxlength="128" required /></label>
       <label class="rd-field rd-reason">办理原因<textarea v-model="reason" required maxlength="500" rows="2"></textarea></label>
@@ -95,3 +98,4 @@ defineExpose({ open, close })
     </template>
   </dialog>
 </template>
+

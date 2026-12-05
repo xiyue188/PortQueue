@@ -4,7 +4,7 @@ import type { ReferenceDetail, ReferenceKind } from '../../types/referenceData'
 import { fieldLabel, schemaFor, statusName } from '../../utils/referenceDataSchema'
 import vesselImage from '../../assets/vessel-reference.png'
 const props = defineProps<{ kind: ReferenceKind; detail?: ReferenceDetail; loading: boolean; error: string }>()
-const emit = defineEmits<{ edit: []; status: []; resetPassword: []; retry: []; appointment: [id: string]; linked: [kind: ReferenceKind, id: string] }>()
+const emit = defineEmits<{ edit: []; status: []; resetPassword: []; retry: []; appointment: [id: string]; linked: [kind: ReferenceKind, id: string]; browse: [kind: ReferenceKind, id: string, name: string] }>()
 const schema = computed(() => schemaFor(props.kind))
 const value = (key: string) => props.detail?.record.fields[key] || '—'
 const displayField = (key: string) => {
@@ -25,10 +25,11 @@ const timestamp = (time: string) => new Intl.DateTimeFormat('zh-CN', { timeZone:
       <div class="rd-profile-body">
         <div v-if="kind === 'ships'" class="rd-identifiers"><span><small>IMO</small>{{ value('imoNo') }}</span><span><small>MMSI</small>{{ value('mmsi') }}</span><span><small>船型</small>{{ value('shipTypeName') }}</span></div>
         <dl class="rd-facts" :class="{ 'company-facts': kind === 'companies', 'resource-facts': !['companies','ships'].includes(kind) }"><template v-for="field in schema.fields.filter(f => kind !== 'ships' || !['imoNo','mmsi','shippingCompanyId','shipTypeItemId'].includes(f.key))" :key="field.key"><div><dt>{{ field.label }}</dt><dd>{{ displayField(field.key) }}</dd></div></template></dl>
+        <div v-if="kind === 'ports' || kind === 'terminals'" class="rd-resource-children"><button class="rd-secondary" @click="emit('browse', kind === 'ports' ? 'terminals' : 'berths', detail.record.id, detail.record.name)">{{ kind === 'ports' ? '查看码头' : '查看泊位' }}</button><button v-if="kind === 'ports'" class="rd-secondary" @click="emit('browse', 'anchorages', detail.record.id, detail.record.name)">查看锚地</button></div>
         <section class="rd-detail-section"><header><h3>关联业务</h3><span>{{ detail.impacts.length }} 项</span></header><p v-if="!detail.impacts.length" class="rd-muted">暂无关联记录</p><ul v-else class="rd-impact-list"><li v-for="impact in detail.impacts" :key="impact.id"><button v-if="impact.appointmentId" class="rd-link" @click="emit('appointment', impact.appointmentId)">{{ impact.label }}</button><strong v-else>{{ impact.label }}</strong><span>{{ impact.detail }}</span></li></ul></section>
         <details class="rd-history"><summary>变更记录 · {{ detail.history.length }}</summary><ol><li v-for="history in detail.history" :key="history.id"><header><strong>{{ ({ CREATE: '登记', UPDATE: '更正', SET_STATUS: '状态变更', RESET_PASSWORD: '重置密码' })[history.action] ?? history.action }}</strong><time>{{ timestamp(history.recordedAt) }}</time></header><p>{{ history.actorName }} · {{ history.reason }}</p><dl v-if="history.changes.length"><div v-for="(change, index) in history.changes" :key="index"><dt>{{ fieldLabel(kind, change.field) }}</dt><dd>{{ change.before || '—' }} → {{ change.after || '—' }}</dd></div></dl></li></ol></details>
       </div>
-      <footer class="rd-detail-footer"><button class="rd-quiet" @click="emit('status')">{{ ['DISABLED','LOCKED'].includes(detail.record.status) ? '启用' : '停用' }}</button><div><button v-if="kind === 'accounts'" class="rd-secondary" @click="emit('resetPassword')">重置密码</button><button class="rd-primary" @click="emit('edit')">编辑资料</button></div></footer>
+      <footer class="rd-detail-footer"><button class="rd-quiet" :disabled="kind === 'ports' && detail.record.code === 'SH-YS'" :title="kind === 'ports' && detail.record.code === 'SH-YS' ? '本港不允许停用' : undefined" @click="emit('status')">{{ ['DISABLED','LOCKED'].includes(detail.record.status) ? '启用' : '停用' }}</button><div><button v-if="kind === 'accounts'" class="rd-secondary" @click="emit('resetPassword')">重置密码</button><button class="rd-primary" @click="emit('edit')">编辑资料</button></div></footer>
     </template>
     <p v-else class="rd-empty">请从目录选择{{ schema.label }}</p>
   </section>
