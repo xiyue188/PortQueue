@@ -168,6 +168,12 @@ foreach ($file in @('10_seed_demo.sql','12_refresh_sample_labels.sql','13_seed_p
 
 阶段 3A 新增 `queries/account.sql` 与 `queries/manage-account.sql`：前者供可信后端验证账号，后者只由本机管理命令执行账号维护和脱敏审计。`09_permissions.sql` 增加必要的认证列读取，仍禁止应用角色直接写表。本机本轮已部署该权限更新，其他环境按顺序执行一次即可，不需要重建 21 张表。个人账号密码由操作者在管理命令中隐藏输入；3B 另依用户授权新增四个公开初始密码的专用演示账号，使用方法见 [3B 交付说明](../docs/stages/stage-3b-delivery-guide.md)。
 
+## 独立答辩数据
+
+数据整理使用独立新库，详见[答辩数据与业务故事](../docs/data/defense-dataset.md)。在根目录Release构建后执行`powershell -ExecutionPolicy Bypass -File .\database\prepare-defense-data.ps1`；工具创建新库、部署当前对象、初始化真实开发账号、执行28并用29核验，输出清单和启动命令。它不会修改默认PortQueue连接、覆盖旧快照或重置用户操作。不要把28/29直接在开发库运行，它们会拒绝非答辩库。
+
+`-VerifyDatabase <完整库名>`只读检查现有快照；`tests/database/verify_defense_data.py`检查幂等与非空/未来参数保护。目标日期默认2026-12-16，事实仍以真实SQL时钟为准，临近答辩显式准备新快照。备份、数据库文件、运行日志与清单位于忽略目录，不提交Git。
+
 ## 阶段 3B 更新
 
 本机已执行更新后的 `04_procedures.sql` 和 `09_permissions.sql`，不需重跑建表或场景脚本。其他已有基线的环境按此顺序执行这两个脚本，再更新后端。审核过程新增 ADMIN/REVIEWER 的事务内授权、空白驳回原因校验；权限脚本补齐完整申报详情的必要读取列。仍为 21 表、3 视图、7 过程、8 表级触发器。
