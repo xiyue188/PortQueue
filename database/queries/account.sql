@@ -1,8 +1,2 @@
-/* 认证所需最小账号信息；按唯一用户名或主键查询，不接受动态列或排序。 */
-SELECT u.user_id AS UserId,u.username AS Username,u.display_name AS DisplayName,
-       u.role_code AS RoleCode,u.status_code AS StatusCode,r.status_code AS RoleStatus,
-       u.password_hash AS PasswordHash
-FROM dbo.user_account u
-JOIN dbo.role r ON r.role_code=u.role_code
-WHERE (@UserId IS NOT NULL AND u.user_id=@UserId)
-   OR (@UserId IS NULL AND u.username=@Username);
+/* 认证列只交给可信API；审计版本由同所有者过程读取，不向应用扩大审计表权限。 */
+EXEC dbo.usp_read_account @Username=@Username,@UserId=@UserId;

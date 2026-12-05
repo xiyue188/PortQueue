@@ -4,7 +4,7 @@ using PortQueue.Infrastructure.Database;
 
 namespace PortQueue.Infrastructure.Accounts;
 
-/// <summary>账号 SQL 唯一源在 database/queries；维护仅由本机管理命令调用，不暴露 HTTP 写入口。</summary>
+/// <summary>认证读取包含审计撤销版本；旧本机命令保留，Web维护走独立的受控资料事务。</summary>
 public sealed class SqlAccountStore(ISqlConnectionFactory connections) : IAccountStore
 {
     private static readonly string ReadSql = ReadResource("Account");

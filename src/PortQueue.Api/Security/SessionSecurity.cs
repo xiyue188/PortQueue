@@ -22,7 +22,9 @@ public static class SessionSecurity
     {
         "ADMIN" => "管理员", "DISPATCHER" => "调度员", "REVIEWER" => "审核员", "RECORDER" => "记录员", _ => ""
     };
-    public static string Stamp(Account account) => Convert.ToHexString(SHA256.HashData(account.PasswordHash));
+    // 追加审计版本保证改角色后再改回、停用后再启用，都不会复活旧Cookie。
+    public static string Stamp(Account account) => Convert.ToHexString(SHA256.HashData(
+        [.. account.PasswordHash, .. Encoding.UTF8.GetBytes("|" + account.RoleCode + "|" + account.SecurityVersion.ToString(CultureInfo.InvariantCulture))]));
     public static ClaimsPrincipal Principal(Account account) => new(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, account.UserId.ToString(CultureInfo.InvariantCulture)),
         new Claim(ClaimTypes.Name, account.DisplayName), new Claim(ClaimTypes.Role, account.RoleCode),

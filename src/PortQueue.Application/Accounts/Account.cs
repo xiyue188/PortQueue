@@ -10,6 +10,7 @@ public sealed class Account
     public string StatusCode { get; init; } = "";
     public string RoleStatus { get; init; } = "";
     public byte[] PasswordHash { get; init; } = [];
+    public long SecurityVersion { get; init; }
     public bool IsEnabled => StatusCode == "ENABLED" && RoleStatus == "ENABLED";
 }
 

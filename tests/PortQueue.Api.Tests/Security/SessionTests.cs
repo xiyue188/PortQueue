@@ -143,10 +143,10 @@ public sealed class SessionTests(AppointmentDatabaseFixture fixture) : IClassFix
                 "password" => "UPDATE dbo.user_account SET password_hash=CRYPT_GEN_RANDOM(32) WHERE user_id=@id;",
                 _ => "UPDATE dbo.user_account SET role_code='RECORDER' WHERE user_id=@id;"
             });
-            Assert.Equal(change == "role-change" ? HttpStatusCode.Forbidden : HttpStatusCode.Unauthorized,
+            Assert.Equal(HttpStatusCode.Unauthorized,
                 (await client.GetAsync("/test/authorization/review")).StatusCode);
             var session = await Session(client);
-            if (change == "role-change") { Assert.Equal("RECORDER", session.User!.RoleCode); Assert.False(session.Permissions.CanReviewAppointment); }
+            if (change == "role-change") { Assert.Null(session.User); Assert.False(session.Permissions.CanReviewAppointment); }
             else Assert.Null(session.User);
         }
         finally { if (change == "role-disable") await Mutate(account.Id, "UPDATE dbo.role SET status_code='ENABLED' WHERE role_code='REVIEWER';"); }

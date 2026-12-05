@@ -186,7 +186,7 @@ public sealed class StatisticsSqlTests(AppointmentDatabaseFixture fixture) : ICl
         await using var db = new SqlConnection(fixture.ConnectionString); await db.OpenAsync();
         Assert.Equal(21, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM sys.tables WHERE schema_id=SCHEMA_ID('dbo') AND is_ms_shipped=0;"));
         Assert.Equal(3, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM sys.views WHERE schema_id=SCHEMA_ID('dbo') AND is_ms_shipped=0;"));
-        Assert.Equal(21, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM sys.procedures WHERE schema_id=SCHEMA_ID('dbo') AND is_ms_shipped=0;"));
+        Assert.Equal(30, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM sys.procedures WHERE schema_id=SCHEMA_ID('dbo') AND is_ms_shipped=0;"));
         await db.ExecuteAsync("EXECUTE AS USER='portqueue_probe';");
         try
         {
