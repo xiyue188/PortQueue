@@ -29,9 +29,18 @@ try {
     $env:Mobile__PhotoDirectory = Join-Path $mobileRoot 'artifacts/mobile-private-photos'
     if ($Showcase) {
         if (-not (Test-Path (Join-Path $mobileRoot 'artifacts/showcase/manifest.json'))) { throw 'Initialize and verify the dedicated showcase database first.' }
+        $scene = Get-Content (Join-Path $mobileRoot 'artifacts/showcase/manifest.json') -Raw | ConvertFrom-Json
+        $allowedScenes = @{
+            'PortQueueMobileShowcase' = 'artifacts/showcase/photos'
+            'PortQueueMobileDefense20261209PM' = 'artifacts/showcase/defense-20261209-afternoon/photos'
+        }
+        if (-not $allowedScenes.ContainsKey([string]$scene.database) -or
+            $allowedScenes[[string]$scene.database] -ne [string]$scene.photoDirectory) {
+            throw 'Showcase manifest database/photo pair is not an explicitly reviewed scene.'
+        }
         $env:ASPNETCORE_URLS = 'http://127.0.0.1:5182'
-        $env:ConnectionStrings__PortQueue = 'Server=(localdb)\PortQueueDev;Database=PortQueueMobileShowcase;Trusted_Connection=True;TrustServerCertificate=True;Connect Timeout=5'
-        $env:Mobile__PhotoDirectory = Join-Path $mobileRoot 'artifacts/showcase/photos'
+        $env:ConnectionStrings__PortQueue = "Server=(localdb)\PortQueueDev;Database=$($scene.database);Trusted_Connection=True;TrustServerCertificate=True;Connect Timeout=5"
+        $env:Mobile__PhotoDirectory = Join-Path $mobileRoot $scene.photoDirectory
     }
     $env:DemoAccounts__Enabled = 'true'
     $runArgs = @('run', '--project', (Join-Path $mobileRoot 'src/PortQueue.Api/PortQueue.Api.csproj'), '--configuration',$Configuration, '--no-launch-profile')

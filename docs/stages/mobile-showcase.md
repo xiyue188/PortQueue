@@ -1,3 +1,9 @@
+# 当前展示场景（2026-12-06）
+
+用户要求12月9日下午答辩的初步深度数据清理。当前5182已切至PortQueueMobileDefense20261209PM，48任务、3条有依据的ETA记录、14计划版本，照片等待真人采集。原11月22日实例和照片已配对备份并恢复验证；开发库和冻结主线保留。新工具database/deploy-mobile-defense.ps1仅新建明确的下午实例，禁止覆盖已有历史；tools/prepare-defense-reports.ps1用固定请求回执防重复，start-mobile-api.ps1 -Showcase按已审查manifest配对库和照片目录。详见[本批记录](../reviews/2026-12-06-defense-data.md)。
+
+以下为11月22日沿革，不作为当前日期/报告内容。
+
 # 独立课堂展示环境（2026-11-22）
 
 用户授权F3→F4正式展示包与干净场景→F6。教师允许电脑辅助，不要求公网部署。
