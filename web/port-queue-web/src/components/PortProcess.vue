@@ -8,16 +8,19 @@ const diagram = ref<HTMLElement>()
 const desktopTrack = ref<SVGSVGElement>()
 const mobileTrack = ref<SVGSVGElement>()
 const width = ref(640)
+const trackHeight = ref(96)
 const visible = ref(false)
 const hidden = ref(document.hidden)
 const reduced = ref(window.matchMedia('(prefers-reduced-motion: reduce)').matches)
 const mobile = ref(window.matchMedia('(max-width: 700px)').matches)
 const paused = ref(false)
 const running = computed(() => props.active && visible.value && !hidden.value && !reduced.value && !paused.value)
-const mainPath = computed(() => `M${width.value * .125} 80 H${width.value * .875}`)
+// SVG画布与实际CSS尺寸一致，和下方四等分网格共用中心点；避免等比缩放造成左右留白及字号缩小。
+const routeY = computed(() => trackHeight.value - 14)
+const mainPath = computed(() => `M${width.value * .125} ${routeY.value} H${width.value * .875}`)
 const bypass = computed(() => {
   const start = width.value * .125, end = width.value * .625
-  return `M${start} 80 V38 Q${start} 26 ${start + 12} 26 H${end - 12} Q${end} 26 ${end} 38 V80`
+  return `M${start} ${routeY.value} V38 Q${start} 26 ${start + 12} 26 H${end - 12} Q${end} 26 ${end} 38 V${routeY.value}`
 })
 const steps = [
   { icon: 'document', name: '预约审核', detail: '登记 · 提交 · 审核' },
@@ -43,8 +46,13 @@ watch([running, mobile], syncAnimation, { flush: 'post' })
 onMounted(() => {
   syncAnimation()
   observer = new IntersectionObserver(entries => { visible.value = entries[0]?.isIntersecting ?? false }, { threshold: .25 })
-  resizeObserver = new ResizeObserver(entries => { width.value = entries[0]?.contentRect.width ?? 640 })
-  if (diagram.value) { observer.observe(diagram.value); resizeObserver.observe(diagram.value) }
+  resizeObserver = new ResizeObserver(entries => {
+    const box = entries[0]?.contentRect
+    // 离页隐藏产生的零尺寸不覆盖已测量尺寸，返回时由Observer重新核对。
+    if (box && box.width > 0 && box.height > 0) { width.value = box.width; trackHeight.value = box.height }
+  })
+  if (diagram.value) observer.observe(diagram.value)
+  if (desktopTrack.value) resizeObserver.observe(desktopTrack.value)
   document.addEventListener('visibilitychange', visibilityChange)
   motionPreference.addEventListener('change', preferenceChange)
   mobilePreference.addEventListener('change', preferenceChange)
@@ -69,17 +77,17 @@ onScopeDispose(() => {
     <div class="process-body">
       <div ref="diagram" class="process-diagram" :class="{ 'is-reduced': reduced }"
         aria-label="预约审核通过后，可在锚地等待或直接安排泊位；确认泊位后进行进港、靠泊及离泊作业。小船动画仅表达流程方向。">
-        <svg ref="desktopTrack" class="process-track desktop-track" :viewBox="`0 0 ${width} 100`" aria-hidden="true">
+        <svg ref="desktopTrack" class="process-track desktop-track" :viewBox="`0 0 ${width} ${trackHeight}`" aria-hidden="true">
           <path class="route-bypass" :d="bypass" />
           <path class="route-main" :d="mainPath" />
-          <text :x="width * .375" y="17" text-anchor="middle">无需等泊，直接安排</text>
-          <circle v-for="fraction in [.125, .375, .625, .875]" :key="fraction" :cx="width * fraction" cy="80" r="4" />
+          <circle v-for="fraction in [.125, .375, .625, .875]" :key="fraction" :cx="width * fraction" :cy="routeY" r="4" />
           <g class="route-boat">
             <path :d="boat" />
             <animateMotion :path="mainPath" dur="16s" repeatCount="indefinite" />
             <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.06;0.92;1" dur="16s" repeatCount="indefinite" />
           </g>
         </svg>
+        <span class="process-bypass-label" aria-hidden="true">无需等泊，直接安排</span>
         <svg ref="mobileTrack" class="process-track mobile-track" viewBox="0 0 80 360" aria-hidden="true">
           <path class="route-main" d="M55 30V330" />
           <path class="route-bypass" d="M55 30H21Q9 30 9 42V218Q9 230 21 230H55" />

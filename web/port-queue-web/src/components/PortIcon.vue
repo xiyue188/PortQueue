@@ -26,6 +26,7 @@ const paths: Record<string, string> = {
   edit: 'm14 4 6 6M4 20l5-1L21 7l-4-4L5 15z',
   menu: 'M4 6h16M4 12h16M4 18h16',
   grip: 'M9 5v.1M15 5v.1M9 12v.1M15 12v.1M9 19v.1M15 19v.1',
+  lock: 'M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5zM12 14v3',
 }
 </script>
 

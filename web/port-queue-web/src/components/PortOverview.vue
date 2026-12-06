@@ -42,11 +42,12 @@ const segments = computed(() => {
       </div>
     </section>
     <section class="glass-panel status-summary" aria-labelledby="status-summary-title">
-      <div class="panel-heading"><h2 id="status-summary-title">预约分布</h2></div>
+      <div class="panel-heading"><h2 id="status-summary-title">累计预约分布</h2></div>
       <div class="distribution-body">
       <div class="distribution-chart" role="img" :aria-label="overview ? `全部预约 ${total} 条，各状态数量见右侧` : '预约分布暂未读取'">
-        <svg viewBox="0 0 160 160" aria-hidden="true"><circle class="chart-track" cx="80" cy="80" r="62"/><circle v-for="segment in segments" :key="segment.code" cx="80" cy="80" r="62" pathLength="100" fill="none" :stroke="segment.color" :stroke-dasharray="`${Math.max(0, segment.percent - 1)} ${100 - Math.max(0, segment.percent - 1)}`" :stroke-dashoffset="-segment.offset - Math.min(.5, segment.percent / 2)" transform="rotate(-90 80 80)"/></svg>
-        <div><strong>{{ total ?? '—' }}</strong><span>全部预约</span></div>
+        <!-- 连续弧段保留真实比例，不对每段扣固定间隔，否则1条的小样本会被完全抹掉。 -->
+        <svg viewBox="0 0 160 160" aria-hidden="true"><circle class="chart-track" cx="80" cy="80" r="62"/><circle v-for="segment in segments" :key="segment.code" cx="80" cy="80" r="62" pathLength="100" fill="none" :stroke="segment.color" :stroke-dasharray="`${segment.percent} ${100 - segment.percent}`" :stroke-dashoffset="-segment.offset" transform="rotate(-90 80 80)"/></svg>
+        <div><strong>{{ total ?? '—' }}</strong><span>累计预约</span></div>
       </div>
       <div class="state-distribution">
         <button v-for="state in overview?.appointmentStates" :key="state.code" :disabled="loading" :aria-label="`查看${statusLabel(state.code)}预约，共 ${state.count} 条`" @click="emit('appointments', state.code)">

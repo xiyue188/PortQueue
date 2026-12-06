@@ -30,6 +30,7 @@ const mobileMenuOpen = ref(false)
 const keyword = ref('')
 const selectedId = ref<string>()
 const accountSession = useSession()
+const canManageReference = computed(() => accountSession.session.value?.user?.roleCode === 'ADMIN')
 const saveFeedback = ref('')
 const registration = ref<InstanceType<typeof AppointmentRegistration>>()
 const anchorageView = ref<InstanceType<typeof AnchorageView>>()
@@ -160,7 +161,7 @@ onScopeDispose(() => window.removeEventListener('popstate', historyChange))
         <button :aria-current="activeView === 'plans' ? 'page' : undefined" @click="switchView('plans')"><PortIcon name="berth" /><span>泊位计划</span></button>
         <button :aria-current="activeView === 'events' ? 'page' : undefined" @click="switchView('events')"><PortIcon name="document"/><span>进出港记录</span></button>
         <button :aria-current="activeView === 'statistics' ? 'page' : undefined" @click="switchView('statistics')"><PortIcon name="chart" /><span>查询统计</span></button>
-        <button v-if="accountSession.session.value?.user?.roleCode === 'ADMIN'" :aria-current="activeView === 'reference-data' ? 'page' : undefined" @click="switchView('reference-data')"><PortIcon name="document" /><span>基础资料</span></button>
+        <button :aria-current="activeView === 'reference-data' ? 'page' : undefined" :title="canManageReference ? undefined : '仅管理员可维护'" @click="switchView('reference-data')"><PortIcon name="document" /><span>基础资料</span><PortIcon v-if="!canManageReference" name="lock" :size="14" class="nav-access-icon" /></button>
       </nav>
       <div class="sidebar-bottom">
         <SessionAccount :account-session="accountSession" />
