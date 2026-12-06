@@ -46,6 +46,14 @@ const { query, rows, totalCount, totalPages, loading, error, load, search } = li
 const selected = computed(() => detail.loading.value || detail.error.value || (detail.requestedId.value && !detail.item.value) ? undefined
   : detail.item.value ?? (error.value ? undefined : rows.value.find(row => row.appointmentId === selectedId.value) ?? rows.value[0]))
 const { overview, overviewError, overviewLoading, refreshOverview, invalidateOverview } = useOverview(computed(() => activeView.value === 'overview'))
+// 顶栏只观察当前工作区，隐藏页面的慢请求不能锁住另一页的恢复入口。
+const refreshing = computed(() => activeView.value === 'overview' ? overviewLoading.value
+  : activeView.value === 'appointments' ? loading.value || detail.loading.value
+  : activeView.value === 'queue' ? anchorageView.value?.readLoading
+  : activeView.value === 'plans' ? berthView.value?.readLoading
+  : activeView.value === 'events' ? operationsView.value?.readLoading
+  : activeView.value === 'statistics' ? statisticsView.value?.readLoading
+  : referenceDataView.value?.readLoading)
 const title = computed(() => ({ overview:'总览', appointments:'进港预约', queue:'锚地排队', plans:'泊位计划', events:'进出港记录', statistics:'查询统计', 'reference-data':'基础资料' }[activeView.value]))
 const dateLabel = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
 // 清单首次加载和明确筛选后，精确读取首项；独立详情/审核结果不被列表刷新覆盖。
@@ -118,7 +126,17 @@ function chooseSuggestion(item: AppointmentItem) {
   detail.select(item)
   switchView('appointments')
 }
-function refresh() { if (activeView.value === 'reference-data') { referenceDataView.value?.refresh(); return }; if (activeView.value === 'statistics') { statisticsView.value?.refresh(); return }; if (activeView.value === 'events') { void operationsView.value?.refresh(); return };  if (activeView.value === 'queue') { void anchorageView.value?.refresh(); return }; if (activeView.value === 'plans') { void berthView.value?.refresh(); return }; detail.clear(); void refreshOverview(); if (listVisited) void load() }
+function refresh() {
+  switch (activeView.value) {
+    case 'reference-data': referenceDataView.value?.refresh(); break
+    case 'statistics': void statisticsView.value?.refresh(); break
+    case 'events': void operationsView.value?.refresh(); break
+    case 'queue': void anchorageView.value?.refresh(); break
+    case 'plans': void berthView.value?.refresh(); break
+    case 'overview': void refreshOverview(); break
+    case 'appointments': listVisited = true; detail.invalidate(); void load(); detail.retry(); break
+  }
+}
 async function openAnchorage(id: string) { switchView('queue'); await nextTick(); await anchorageView.value?.locateAppointment(id) }
 async function openBerth(id: string) { switchView('plans'); await nextTick(); await berthView.value?.locateAppointment(id) }
 async function openOperations(id: string) { switchView('events'); await nextTick(); await operationsView.value?.locateAppointment(id) }
@@ -174,7 +192,7 @@ onScopeDispose(() => window.removeEventListener('popstate', historyChange))
         <div class="page-title"><h1>{{ title }}</h1><span class="header-date">{{ dateLabel }}</span></div>
         <div id="statistics-toolbar-target" :hidden="activeView !== 'statistics'"></div>
         <AppointmentSearch v-if="activeView === 'overview' || activeView === 'appointments'" v-model="keyword" @search="submit" @all="searchAll" @select="chooseSuggestion" />
-        <button class="button button-primary refresh-button" :disabled="loading || overviewLoading" @click="refresh"><PortIcon name="refresh" :size="17" /><span>刷新</span></button>
+        <button class="button button-primary refresh-button" :disabled="refreshing" @click="refresh"><PortIcon name="refresh" :size="17" /><span>刷新</span></button>
       </header>
 
       <div class="view-pane overview-pane" :hidden="activeView !== 'overview'" aria-label="港口总览">

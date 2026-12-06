@@ -83,7 +83,7 @@ watch(() => props.active, active => {
   if (identity.value && model.stale()) void model.load()
 }, { immediate:true })
 onScopeDispose(() => timeline.value?.close())
-defineExpose({ refresh, locateAppointment, invalidate })
+defineExpose({ refresh, locateAppointment, invalidate, readLoading: computed(() => loading.value || detailLoading.value) })
 </script>
 
 <template>
@@ -91,7 +91,8 @@ defineExpose({ refresh, locateAppointment, invalidate })
     <p v-if="feedback" class="aq-feedback" role="status">{{ feedback }}<button class="icon-button" aria-label="关闭操作结果" @click="feedback = ''"><PortIcon name="close" :size="15"/></button></p>
     <div v-if="!identity" class="aq-empty glass-panel"><PortIcon name="anchor" :size="32"/><h2>锚地排队</h2><p>请在账号区登录后继续。</p></div>
     <div v-else-if="error" class="aq-empty glass-panel" role="alert"><p>{{ error }}</p><button class="button" @click="refresh">重新读取</button></div>
-    <div v-show="identity && !error" class="aq-content">
+    <div v-if="identity && !error && !facilities && loading" class="aq-empty glass-panel" role="status">正在读取锚地与队列…</div>
+    <div v-show="identity && !error && !!facilities" class="aq-content">
       <header class="aq-heading"><h2>{{ area?.name ?? (loading ? '正在读取锚地…' : '锚地排队') }}</h2>
         <div class="aq-tabs" role="group" aria-label="选择锚地"><button v-for="a in facilities?.items" :key="a.anchorageId" :aria-pressed="a.anchorageId === areaId" :disabled="loading" @click="changeArea(a.anchorageId)">{{ a.name }} <span>{{ a.occupiedCount }}</span></button></div>
       </header>
@@ -101,11 +102,12 @@ defineExpose({ refresh, locateAppointment, invalidate })
             <label class="aq-search"><PortIcon name="search" :size="17"/><input v-model="query" type="search" placeholder="船名 / 预约编号" aria-label="查找队列船舶" @compositionstart="composing = true" @compositionend="composing = false" @keydown.enter="search"/><span v-if="query">{{ matching.length }}</span></label>
             <button v-if="canRecord && area" class="button button-primary aq-enter" :disabled="area.statusCode !== 'AVAILABLE'" @click="operation?.open('enter',area)">登记入锚</button>
           </div>
-          <AnchorageQueueLane ref="lane" :queue="queue" :selected-id="selectedId" :query="query" :active="active" :account-session="accountSession" @select="select" @saved="afterSaved" @refresh="reconcileSaved"/>
+          <div v-if="!queue && loading" class="aq-sea aq-sea-empty" role="status">正在读取队列…</div>
+          <AnchorageQueueLane v-else ref="lane" :queue="queue" :selected-id="selectedId" :query="query" :active="active" :account-session="accountSession" @select="select" @saved="afterSaved" @refresh="reconcileSaved"/>
           <footer class="aq-occupancy"><span>实际在场 <strong>{{ queue?.occupiedCount ?? '—' }}</strong> / {{ queue?.capacity ?? '未登记容量' }}</span>
             <div class="aq-capacity" aria-hidden="true"><i :style="{ width: queue?.capacity ? `${Math.min(100,queue.occupiedCount / queue.capacity * 100)}%` : '0%' }"></i></div>
             <button v-if="queue?.cancelled.length" class="aq-link" :aria-expanded="occupancyOpen" @click="occupancyOpen = !occupancyOpen">待离锚 {{ queue.cancelled.length }} 艘 <PortIcon name="down" :size="15"/></button>
-            <span v-else>{{ queue?.capacity === null ? '容量未登记' : `余位 ${Math.max(0,(queue?.capacity ?? 0)-(queue?.occupiedCount ?? 0))}` }}</span>
+            <span v-else>{{ !queue ? '—' : queue.capacity === null ? '容量未登记' : `余位 ${Math.max(0,queue.capacity-queue.occupiedCount)}` }}</span>
             <div v-if="occupancyOpen" class="aq-occupancy-popover"><button v-for="ship in queue?.cancelled" :key="ship.queueEntryId" @click="select(ship.queueEntryId); occupancyOpen = false"><PortIcon name="ship" :size="18"/><strong>{{ ship.shipName }}</strong><span>{{ statusName(ship.statusCode, ship.appointmentStatusCode) }} · 可登记离锚</span><PortIcon name="arrow" :size="16"/></button></div>
           </footer>
         </section>

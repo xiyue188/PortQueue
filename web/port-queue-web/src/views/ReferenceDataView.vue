@@ -47,7 +47,7 @@ watch(() => props.active, active => { if (!active) { receiptSequence++; receiptC
 function pauseReceipt() { if (document.hidden) { receiptSequence++; receiptController?.abort(); receiptBusy.value = false } }
 document.addEventListener('visibilitychange', pauseReceipt)
 onScopeDispose(() => { receiptSequence++; receiptController?.abort(); document.removeEventListener('visibilitychange', pauseReceipt) })
-defineExpose({ refresh: data.refresh, invalidate: data.invalidate })
+defineExpose({ refresh: data.refresh, invalidate: data.invalidate, readLoading: computed(() => data.loading.value || data.detailLoading.value) })
 </script>
 <template>
   <section class="view-pane rd-view" :hidden="!active" aria-label="基础资料工作区">

@@ -113,7 +113,7 @@ function refreshIfIdle(){if(props.active&&!document.hidden&&identity.value&&!dir
 function visibilityChanged(){if(document.hidden)model.suspend();else refreshIfIdle()}
 const poll=setInterval(refreshIfIdle,30000);document.addEventListener('visibilitychange',visibilityChanged)
 onScopeDispose(()=>{clearInterval(poll);document.removeEventListener('visibilitychange',visibilityChanged);historyDialog.value?.close();confirmDialog.value?.close()})
-defineExpose({refresh,invalidate,locateAppointment})
+defineExpose({refresh,invalidate,locateAppointment,readLoading:computed(()=>listLoading.value||detailLoading.value||resourcesLoading.value)})
 </script>
 <template>
 <section class="operations-workspace" :hidden="!active" aria-label="进港与靠离泊工作区">
@@ -128,6 +128,7 @@ defineExpose({refresh,invalidate,locateAppointment})
         <div v-if="keyword" class="op-applied-query"><span :title="keyword">关键词：{{keyword}}</span><button class="icon-button" aria-label="清除作业关键词" @click="clearSearch"><PortIcon name="close" :size="14"/></button></div>
         <div class="op-tasks" :inert="listLoading||busy||undefined">
           <div v-if="listError" class="op-empty"><p role="alert">{{listError}}</p><button class="button" @click="model.loadList">重试清单</button></div>
+          <p v-else-if="listLoading&&!visits" class="op-list-empty" role="status">正在读取船舶清单…</p>
           <button v-for="item in visits?.items" v-else :key="item.appointmentId" class="op-task" :aria-pressed="selectedId===item.appointmentId" @click="choose(item.appointmentId)"><strong><PortIcon name="ship" :size="20"/>{{item.shipName}}</strong><small :title="item.callNo">{{item.callNo}}</small><span><b>{{operationTaskLabel(item.taskCode)}}</b><span>{{item.berthName??item.anchorageName??'未安排泊位'}}</span></span></button>
           <p v-if="!listError&&!listLoading&&visits&&!visits.items.length" class="op-list-empty">没有符合条件的到访</p>
         </div>

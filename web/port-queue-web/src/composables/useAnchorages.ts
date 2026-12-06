@@ -2,6 +2,7 @@
 import { onScopeDispose, ref } from 'vue'
 import { fetchAnchorages, fetchAnchorageQueue, fetchAnchorageStay } from '../api/anchorages'
 import type { AnchorageDetail, AnchorageList, AnchorageQueue } from '../types/anchorage'
+import { queryFailure } from '../utils/queryFailure'
 export function useAnchorages() {
   const facilities = ref<AnchorageList | null>(null), queue = ref<AnchorageQueue | null>(null), detail = ref<AnchorageDetail | null>(null)
   const areaId = ref(''), selectedId = ref(''), loading = ref(false), detailLoading = ref(false)
@@ -11,8 +12,8 @@ export function useAnchorages() {
   async function select(id: string) {
     selection?.abort(); const controller = new AbortController(); selection = controller
     selectedId.value = id; detail.value = null; detailError.value = ''; detailLoading.value = true
-    try { const result = await fetchAnchorageStay(id, controller.signal); if (selection === controller) detail.value = result }
-    catch (failure) { if (!controller.signal.aborted) detailError.value = failure instanceof Error ? failure.message : '停留详情读取失败。' }
+    try { const result = await fetchAnchorageStay(id, controller.signal); if (selection === controller && !controller.signal.aborted) detail.value = result }
+    catch (failure) { if (selection === controller && !controller.signal.aborted) detailError.value = queryFailure(failure, '停留详情读取失败。') }
     finally { if (selection === controller) detailLoading.value = false }
   }
   async function load(anchorageId = areaId.value, appointmentId?: string) {
@@ -21,14 +22,14 @@ export function useAnchorages() {
     if (anchorageId !== areaId.value || appointmentId) { queue.value = null; detail.value = null; selectedId.value = '' }
     try {
       const list = await fetchAnchorages(controller.signal, appointmentId)
-      if (request !== controller) return
+      if (request !== controller || controller.signal.aborted) return
       facilities.value = list
       const chosen = list.locatedStay?.anchorageId ?? (list.items.some(a => a.anchorageId === anchorageId) ? anchorageId : list.items[0]?.anchorageId)
       if (chosen !== areaId.value) { selectedId.value = ''; detail.value = null }
       areaId.value = chosen ?? ''
       if (!chosen) { queue.value = null; detail.value = null; return }
       const result = await fetchAnchorageQueue(chosen, controller.signal)
-      if (request !== controller) return
+      if (request !== controller || controller.signal.aborted) return
       queue.value = result; lastRead = Date.now()
       if (appointmentId && !list.locatedStay) {
         detail.value = null; selectedId.value = ''; detailLoading.value = false
@@ -39,9 +40,9 @@ export function useAnchorages() {
       if (nextId) await select(nextId)
       else { detail.value = null; selectedId.value = ''; detailLoading.value = false }
     } catch (failure) {
-      if (controller.signal.aborted) return
+      if (request !== controller || controller.signal.aborted) return
       facilities.value = null; queue.value = null; detail.value = null
-      error.value = failure instanceof Error ? failure.message : '锚地数据读取失败。'
+      error.value = queryFailure(failure, '锚地数据读取失败。')
     } finally { if (request === controller) loading.value = false }
   }
   function clear() {
@@ -49,7 +50,7 @@ export function useAnchorages() {
     facilities.value = null; queue.value = null; detail.value = null; error.value = ''; detailError.value = ''
     areaId.value = ''; selectedId.value = ''; loading.value = false; detailLoading.value = false; lastRead = 0
   }
-  function suspend() { request?.abort(); selection?.abort(); loading.value = false; detailLoading.value = false }
+  function suspend() { request?.abort(); selection?.abort(); request = selection = undefined; loading.value = false; detailLoading.value = false }
   function invalidate() { suspend(); request=selection=undefined; lastRead=0 }
   onScopeDispose(clear)
   return { facilities, queue, detail, areaId, selectedId, loading, detailLoading, error, detailError, select, load, clear, suspend, invalidate,

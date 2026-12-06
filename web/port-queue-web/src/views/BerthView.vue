@@ -99,7 +99,7 @@ const poll=setInterval(()=>refreshIfIdle(true),30_000)
 document.addEventListener('visibilitychange',visibilityChanged)
 onScopeDispose(()=>{closeHistory();clearInterval(clock);clearInterval(poll);document.removeEventListener('visibilitychange',visibilityChanged)})
 
-defineExpose({refresh,locateAppointment,invalidate})
+defineExpose({refresh,locateAppointment,invalidate,readLoading:computed(()=>loading.value||visitsLoading.value||detailLoading.value)})
 </script>
 <template>
   <section class="berth-workspace" :hidden="!active" aria-label="泊位计划工作区">
@@ -109,7 +109,7 @@ defineExpose({refresh,locateAppointment,invalidate})
       <div class="bp-work-grid">
         <div class="bp-chart-host" :aria-busy="loading" :inert="loading || undefined">
           <BerthTimeline v-if="schedule" ref="timeline" :schedule="schedule" :selected-id="selectedId" :active="active" :can-arrange="canArrange && !operation?.busy && !operation?.opened" @select="model.select" @propose="propose" @current="today"/>
-          <div v-else class="bp-empty glass-panel"><p v-if="error" role="alert">{{ error }}</p><p v-else>正在读取排期…</p><button v-if="error" class="button" @click="model.loadSchedule">重新读取</button></div>
+          <div v-else class="bp-empty glass-panel"><p v-if="error" role="alert">{{ error }}</p><p v-else :role="loading ? 'status' : undefined">{{ loading ? '正在读取排期…' : '排期尚未读取' }}</p><button v-if="!loading" class="button" @click="model.loadSchedule">重新读取</button></div>
         </div>
         <aside class="bp-detail glass-panel" :aria-busy="detailLoading">
           <template v-if="detail">

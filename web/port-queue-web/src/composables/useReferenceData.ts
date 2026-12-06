@@ -1,5 +1,6 @@
 import { computed, onScopeDispose, reactive, ref, watch, type ComputedRef } from 'vue'
 import { fetchReferenceDetail, fetchReferencePage, ReferenceError } from '../api/referenceData'
+import { queryFailure } from '../utils/queryFailure'
 import type { SessionClient } from './useSession'
 import { referenceKinds, type ReferenceDetail, type ReferenceKind, type ReferenceQuery, type ReferenceRecord } from '../types/referenceData'
 export function useReferenceData(active: ComputedRef<boolean>, session: SessionClient) {
@@ -23,14 +24,14 @@ export function useReferenceData(active: ComputedRef<boolean>, session: SessionC
       if (!target.selectedId && page.items[0]) { target.selectedId = page.items[0].id; void select(target.selectedId) }
     } catch (failure) {
       if (current !== sequence) return
-      target.rows = []; target.total = 0; target.stale = true; target.loadedAt = 0; error.value = failure instanceof Error ? failure.message : '读取失败，请重试。'; await unauthorized(failure)
+      target.rows = []; target.total = 0; target.stale = true; target.loadedAt = 0; error.value = queryFailure(failure, '读取失败，请重试。'); await unauthorized(failure)
     } finally { if (current === sequence) loading.value = false }
   }
   async function select(id: string) {
     detailController?.abort(); const request = new AbortController(); detailController = request; const current = ++detailSequence, targetKind = kind.value
     state.value.selectedId = id; detail.value = undefined; detailLoadedAt = 0; detailError.value = ''; detailLoading.value = true
     try { const result = await fetchReferenceDetail(targetKind, id, request.signal); if (current === detailSequence) { detail.value = result; detailLoadedAt = Date.now() } }
-    catch (failure) { if (current === detailSequence) { detailError.value = failure instanceof Error ? failure.message : '详情读取失败。'; await unauthorized(failure) } }
+    catch (failure) { if (current === detailSequence) { detailError.value = queryFailure(failure, '详情读取失败。'); await unauthorized(failure) } }
     finally { if (current === detailSequence) detailLoading.value = false }
   }
   function clear() { stop(); detail.value = undefined; detailLoadedAt = 0; error.value = ''; detailError.value = ''; for (const k of referenceKinds) { states[k].rows = []; states[k].total = 0; states[k].stale = true; states[k].loadedAt = 0; states[k].selectedId = '' } }

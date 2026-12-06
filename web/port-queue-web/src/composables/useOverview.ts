@@ -69,6 +69,8 @@ export function useOverview(active: Readonly<Ref<boolean>>) {
   }
   async function refreshOverview(eventsPage = requestedEventsPage) {
     requestedEventsPage = Math.max(1, eventsPage)
+    // 隐藏页面只失效，返回时再读取；业务写入不额外启动后台总览查询。
+    if (!active.value || document.hidden) { lastSettledAt = 0; return }
     window.clearTimeout(pollTimer)
     controller?.abort()
     const request = new AbortController()
@@ -99,11 +101,20 @@ export function useOverview(active: Readonly<Ref<boolean>>) {
       }
     }
   }
-  watch(active, schedule)
-  onMounted(() => document.addEventListener('visibilitychange', schedule))
+  function resume() {
+    if (!active.value || document.hidden) {
+      if (overviewLoading.value) lastSettledAt = 0
+      sequence++; controller?.abort(); controller = undefined
+      overviewLoading.value = false; window.clearTimeout(pollTimer)
+      return
+    }
+    schedule()
+  }
+  watch(active, resume)
+  onMounted(() => document.addEventListener('visibilitychange', resume))
   onScopeDispose(() => {
     sequence++; controller?.abort(); window.clearTimeout(pollTimer)
-    document.removeEventListener('visibilitychange', schedule)
+    document.removeEventListener('visibilitychange', resume)
   })
   function invalidateOverview() { sequence++; controller?.abort(); window.clearTimeout(pollTimer); overviewLoading.value = false; lastSettledAt = 0; if (active.value && !document.hidden) void refreshOverview() }
   return { overview, overviewError, overviewLoading, refreshOverview, invalidateOverview }

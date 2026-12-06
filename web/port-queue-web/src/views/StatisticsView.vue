@@ -120,7 +120,7 @@ watch(()=>samples.value.length,()=>{page.value=Math.min(page.value,pages.value)}
 document.addEventListener('visibilitychange',visibilityChanged)
 const timer=setInterval(()=>{if(idle.value&&!loading.value)void model.refresh(false)},30000)
 onScopeDispose(()=>{clearInterval(timer);clearTimeout(feedbackTimer);document.removeEventListener('visibilitychange',visibilityChanged);suspend();detailRequest?.abort();planRequest?.abort()})
-defineExpose({refresh,invalidate})
+defineExpose({refresh,invalidate,readLoading:loading})
 
 // ECharts按需模块加载。轴的单位与样本一致：右轴整数计数，小时轴保留小数。
 const mainOption=computed<EChartsCoreOption>(()=>{

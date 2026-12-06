@@ -1,6 +1,7 @@
 import {onScopeDispose,ref} from 'vue'
 import {fetchOperationDetail,fetchOperationResources,fetchOperationVisits} from '../api/operations'
 import type {OperationResource,OperationTask,OperationVisitDetail,OperationVisitPage} from '../types/operations'
+import {queryFailure} from '../utils/queryFailure'
 export function useOperations(){
   const visits=ref<OperationVisitPage|null>(null),detail=ref<OperationVisitDetail|null>(null),resources=ref<OperationResource[]|null>(null)
   const keyword=ref(''),task=ref<OperationTask|''>(''),page=ref(1),pageSize=ref(20),selectedId=ref('')
@@ -8,7 +9,7 @@ export function useOperations(){
   let listRequest:AbortController|undefined,detailRequest:AbortController|undefined,resourceRequest:AbortController|undefined
   let listRead=0,detailRead=0,resourcesRead=0,listKey='',lifecycle=0
   const key=()=>JSON.stringify([keyword.value,task.value,page.value,pageSize.value])
-  const message=(e:unknown)=>e instanceof Error?e.message:'读取失败，请重试。'
+  const message=(e:unknown)=>queryFailure(e,'读取失败，请重试。')
   async function loadList(){
     listRequest?.abort();const request=new AbortController();listRequest=request;listLoading.value=true;listError.value='';const queryKey=key()
     try{const value=await fetchOperationVisits(keyword.value,task.value,page.value,pageSize.value,request.signal)
@@ -33,7 +34,7 @@ export function useOperations(){
     finally{if(resourceRequest===request)resourcesLoading.value=false}
   }
   async function refresh(force=true){
-    const generation=lifecycle
+    const generation=++lifecycle
     const tasks:Promise<void>[]=[]
     if(force||!visits.value||listKey!==key()||Date.now()-listRead>=30000)tasks.push(loadList())
     if(force||!resources.value||Date.now()-resourcesRead>=30000)tasks.push(loadResources())
