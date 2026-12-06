@@ -329,8 +329,19 @@ BEGIN
                         UNION ALL SELECT CONCAT('confirmation-',r.revision_id),'PLAN_CONFIRMED',r.confirmed_at,CONCAT(N'确认泊位计划 · 第',r.version_no,N'版'),NULL,NULL,CONVERT(varchar(20),r.revision_id),u.display_name
                         FROM dbo.berth_plan p JOIN dbo.berth_plan_revision r ON r.berth_plan_id=p.berth_plan_id LEFT JOIN dbo.user_account u ON u.user_id=r.confirmed_by
                         WHERE p.appointment_id=@appointment_id AND r.confirmed_at IS NOT NULL
-                        UNION ALL SELECT CONCAT('submitted-',a.appointment_id),'SUBMITTED',a.submitted_at,N'申请提交',NULL,NULL,NULL,NULL
-                        FROM dbo.arrival_appointment a WHERE a.appointment_id=@appointment_id AND a.submitted_at IS NOT NULL
+                        UNION ALL SELECT CONCAT('submitted-',a.appointment_id),'SUBMITTED',a.submitted_at,N'申请提交',NULL,NULL,NULL,submitter.display_name
+                        FROM dbo.arrival_appointment a
+                        -- 后续审核快照也保留submitted_at，只有定义本次提交的审计才能确定提交人。
+                        OUTER APPLY(SELECT TOP(1) l.operator_id FROM dbo.audit_log l
+                            WHERE l.table_name='arrival_appointment' AND l.record_id=CONVERT(varchar(100),a.appointment_id)
+                                AND TRY_CONVERT(datetime2(0),JSON_VALUE(l.new_data_json,'$.submitted_at'))=a.submitted_at
+                                AND (l.operation_type='INSERT' OR JSON_VALUE(l.old_data_json,'$.submitted_at') IS NULL
+                                    OR TRY_CONVERT(datetime2(0),JSON_VALUE(l.old_data_json,'$.submitted_at'))<>a.submitted_at
+                                    OR (JSON_VALUE(l.new_data_json,'$.appointment_status_code')='PENDING'
+                                        AND COALESCE(JSON_VALUE(l.old_data_json,'$.appointment_status_code'),'')<>'PENDING'))
+                            ORDER BY l.audit_id DESC) submission
+                        LEFT JOIN dbo.user_account submitter ON submitter.user_id=submission.operator_id
+                        WHERE a.appointment_id=@appointment_id AND a.submitted_at IS NOT NULL
                         UNION ALL SELECT CONCAT('reviewed-',a.appointment_id),'REVIEWED',a.reviewed_at,
                             CASE WHEN a.appointment_status_code='REJECTED' THEN N'审核驳回'
                                 WHEN a.appointment_status_code IN ('APPROVED','COMPLETED') THEN N'审核批准' ELSE N'审核完成' END,NULL,NULL,NULL,u.display_name
@@ -345,7 +356,9 @@ BEGIN
                         FROM dbo.audit_log l WHERE l.table_name='arrival_appointment' AND l.record_id=CONVERT(varchar(100),@appointment_id)
                             AND (JSON_VALUE(l.new_data_json,'$.resubmission_key') IS NOT NULL OR JSON_VALUE(l.new_data_json,'$.lifecycle_action')='REAPPROVE')
                             AND TRY_CONVERT(datetime2,JSON_VALUE(l.old_data_json,'$.submitted_at')) IS NOT NULL
-                    ) x ORDER BY x.[Time],x.[Key] FOR JSON PATH,INCLUDE_NULL_VALUES)) Timeline,
+                    -- 事实时间精确到秒；同秒先提交、审核、确认，再按实际事件ID保留事实登记顺序。
+                    ) x ORDER BY x.[Time],CASE x.Kind WHEN 'SUBMITTED' THEN 0 WHEN 'REVIEWED' THEN 1 WHEN 'PLAN_CONFIRMED' THEN 2 ELSE 3 END,
+                        TRY_CONVERT(bigint,x.EventId),TRY_CONVERT(bigint,x.RevisionId),x.[Key] FOR JSON PATH,INCLUDE_NULL_VALUES)) Timeline,
                     JSON_QUERY((SELECT CONVERT(varchar(20),l.audit_id) AuditId,l.record_id EventId,JSON_VALUE(l.new_data_json,'$.event_type_code') EventTypeCode,
                         TODATETIMEOFFSET(TRY_CONVERT(datetime2,JSON_VALUE(l.old_data_json,'$.event_time')),'+00:00') BeforeTime,
                         TODATETIMEOFFSET(TRY_CONVERT(datetime2,JSON_VALUE(l.new_data_json,'$.event_time')),'+00:00') AfterTime,

@@ -22,6 +22,43 @@ public sealed class PortOperationTests(AppointmentDatabaseFixture fixture) : ICl
     private static readonly DateTimeOffset At = new(2025, 6, 10, 8, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public async Task SameSecondSubmissionPrecedesReviewAndUsesSubmissionAuditActor()
+    {
+        var seed = await Seed(withPlan: false);
+        await using var factory = fixture.Factory.WithWebHostBuilder(_ => { });
+        var (client, reviewer) = await Login(factory, "REVIEWER"); using var owned = client;
+        await using var db = new SqlConnection(fixture.ConnectionString);
+        // The later review snapshot retains submitted_at; it must not become evidence of who submitted.
+        await db.ExecuteAsync("""
+            UPDATE dbo.arrival_appointment SET appointment_status_code='DRAFT',submitted_at=NULL,reviewed_at=NULL,reviewed_by=NULL WHERE appointment_id=@id;
+            DECLARE @draft nvarchar(max)=(SELECT * FROM dbo.arrival_appointment WHERE appointment_id=@id FOR JSON PATH,WITHOUT_ARRAY_WRAPPER);
+            UPDATE dbo.arrival_appointment SET appointment_status_code='PENDING',submitted_at=@at WHERE appointment_id=@id;
+            DECLARE @pending nvarchar(max)=(SELECT * FROM dbo.arrival_appointment WHERE appointment_id=@id FOR JSON PATH,WITHOUT_ARRAY_WRAPPER);
+            INSERT dbo.audit_log(table_name,record_id,operation_type,old_data_json,new_data_json,operator_id)
+            VALUES('arrival_appointment',CONVERT(varchar(100),@id),'UPDATE',@draft,@pending,@submitter);
+            UPDATE dbo.arrival_appointment SET appointment_status_code='APPROVED',reviewed_at=@at,reviewed_by=@reviewer WHERE appointment_id=@id;
+            INSERT dbo.audit_log(table_name,record_id,operation_type,old_data_json,new_data_json,operator_id)
+            VALUES('arrival_appointment',CONVERT(varchar(100),@id),'UPDATE',@pending,
+                (SELECT * FROM dbo.arrival_appointment WHERE appointment_id=@id FOR JSON PATH,WITHOUT_ARRAY_WRAPPER),@reviewer);
+            """, new { id = seed.Appointment, at = At.AddDays(-1).UtcDateTime, submitter = seed.Actor, reviewer });
+        var detail = await Detail(client, seed);
+        Assert.Collection(detail.Timeline, x => Assert.Equal("SUBMITTED", x.Kind), x => Assert.Equal("REVIEWED", x.Kind));
+        Assert.Equal(detail.Timeline[0].Time, detail.Timeline[1].Time);
+        Assert.Equal(await db.ExecuteScalarAsync<string>("SELECT display_name FROM dbo.user_account WHERE user_id=@id", new { id = seed.Actor }), detail.Timeline[0].ActorName);
+        Assert.Equal("实际操作测试", detail.Timeline[1].ActorName);
+    }
+
+    [Fact]
+    public async Task SubmissionWithoutMatchingAuditDoesNotBorrowReviewerIdentity()
+    {
+        var seed = await Seed(withPlan: false); await using var db = new SqlConnection(fixture.ConnectionString);
+        await db.ExecuteAsync("UPDATE dbo.arrival_appointment SET submitted_at=@at WHERE appointment_id=@id", new { id = seed.Appointment, at = At.AddDays(-4).UtcDateTime });
+        var json = await db.QuerySingleAsync<string>("EXEC dbo.usp_query_operations 'detail',@appointment_id=@id", new { id = seed.Appointment });
+        var detail = JsonSerializer.Deserialize<OperationVisitDetail>(json)!;
+        Assert.Null(Assert.Single(detail.Timeline, x => x.Kind == "SUBMITTED").ActorName);
+    }
+
+    [Fact]
     public async Task RecorderCompletesDirectVisitAndCorrectsAllThreeFactsWithAuditedReplay()
     {
         var seed = await Seed(); await using var factory = fixture.Factory.WithWebHostBuilder(_ => { });
