@@ -13,11 +13,14 @@ SELECT (
         JSON_QUERY(COALESCE((SELECT CONVERT(varchar(20),a.anchorage_id) AS AnchorageId,
                 a.anchorage_code AS Code,a.anchorage_name AS Name,a.status_code AS StatusCode,
                 a.capacity_vessel_count AS Capacity,
-                (SELECT COUNT_BIG(*) FROM dbo.v_anchorage_queue q WHERE q.anchorage_id=a.anchorage_id
-                    AND q.entered_anchorage_at IS NOT NULL AND q.left_anchorage_at IS NULL) AS OccupiedCount,
-                (SELECT COUNT_BIG(*) FROM dbo.v_anchorage_queue q WHERE q.anchorage_id=a.anchorage_id
-                    AND q.queue_status_code IN ('WAITING','ASSIGNED')) AS QueueCount
-            FROM dbo.anchorage a WHERE a.port_id=p.port_id
+                counts.OccupiedCount,counts.QueueCount
+            FROM dbo.anchorage a
+            -- 两个口径一次聚合；无需为每个数量分别展开含事件关联的队列视图。
+            CROSS APPLY (SELECT
+                COUNT_BIG(CASE WHEN q.entered_anchorage_at IS NOT NULL AND q.left_anchorage_at IS NULL THEN 1 END) AS OccupiedCount,
+                COUNT_BIG(CASE WHEN q.queue_status_code IN ('WAITING','ASSIGNED') THEN 1 END) AS QueueCount
+                FROM dbo.v_anchorage_queue q WHERE q.anchorage_id=a.anchorage_id) counts
+            WHERE a.port_id=p.port_id
             ORDER BY a.anchorage_code,a.anchorage_id
             FOR JSON PATH,INCLUDE_NULL_VALUES),N'[]')) AS Items
     FROM dbo.port p WHERE p.port_code=@HomePortCode

@@ -19,6 +19,9 @@ DENY INSERT,UPDATE,DELETE ON SCHEMA::dbo TO portqueue_app;
 GRANT SELECT ON dbo.v_port_event TO portqueue_app;
 GRANT SELECT ON dbo.v_anchorage_queue TO portqueue_app;
 GRANT SELECT ON dbo.v_current_berth_plan TO portqueue_app;
+-- 排期直接读取靠离泊分类事实，限定所需列；不开放备注、写入或其他事实列。
+GRANT SELECT ON dbo.port_event(event_id,event_type_code,event_time) TO portqueue_app;
+GRANT SELECT ON dbo.berth_event_link(event_id,executed_revision_id) TO portqueue_app;
 GRANT EXECUTE ON dbo.usp_review_appointment TO portqueue_app;
 GRANT EXECUTE ON dbo.usp_adjust_queue TO portqueue_app;
 -- 旧签名不携带并发基准，仅供所有者导入历史种子；应用不得绕过新版入口。

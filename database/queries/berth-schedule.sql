@@ -49,21 +49,25 @@ SELECT (
             r.revision_reason AS RevisionReason,r.revised_by_name AS RevisedByName,r.confirmed_by_name AS ConfirmedByName
             FROM revisions r ORDER BY r.planned_berthing_at,r.berth_plan_id,r.version_no
             FOR JSON PATH,INCLUDE_NULL_VALUES),N'[]')) AS Revisions,
-        JSON_QUERY(COALESCE((SELECT CONVERT(varchar(20),enter_event.appointment_id) AS AppointmentId,s.ship_name AS ShipName,pc.call_no AS CallNo,
+        -- 此处只读靠离泊事实，直接使用分类关联，避免将三类事件视图重复展开。
+        JSON_QUERY(COALESCE((SELECT CONVERT(varchar(20),bp.appointment_id) AS AppointmentId,s.ship_name AS ShipName,pc.call_no AS CallNo,
             CONVERT(varchar(20),r.berth_id) AS BerthId,CONVERT(varchar(20),r.revision_id) AS ExecutedRevisionId,
             TODATETIMEOFFSET(enter_event.event_time,'+00:00') AS ActualBerthingAt,
             TODATETIMEOFFSET(leave_event.event_time,'+00:00') AS ActualUnberthingAt
-            FROM dbo.v_port_event enter_event JOIN dbo.berth_plan_revision r ON r.revision_id=enter_event.executed_revision_id
+            FROM dbo.port_event enter_event JOIN dbo.berth_event_link entered ON entered.event_id=enter_event.event_id
+            JOIN dbo.berth_plan_revision r ON r.revision_id=entered.executed_revision_id
+            JOIN dbo.berth_plan bp ON bp.berth_plan_id=r.berth_plan_id
             JOIN home_resources b ON b.berth_id=r.berth_id
-            JOIN dbo.arrival_appointment aa ON aa.appointment_id=enter_event.appointment_id
+            JOIN dbo.arrival_appointment aa ON aa.appointment_id=bp.appointment_id
             JOIN dbo.port_call pc ON pc.port_call_id=aa.port_call_id JOIN dbo.ship s ON s.ship_id=pc.ship_id
-            OUTER APPLY (SELECT TOP(1) e.event_time FROM dbo.v_port_event e
-                WHERE e.appointment_id=enter_event.appointment_id AND e.event_type_code='UNBERTHING'
-                    AND e.executed_revision_id=enter_event.executed_revision_id ORDER BY e.event_time,e.event_id) leave_event
+            OUTER APPLY (SELECT TOP(1) e.event_time FROM dbo.berth_event_link ended
+                JOIN dbo.port_event e ON e.event_id=ended.event_id
+                WHERE e.event_type_code='UNBERTHING' AND ended.executed_revision_id=r.revision_id
+                ORDER BY e.event_time,e.event_id) leave_event
             WHERE enter_event.event_type_code='BERTHING'
               AND enter_event.event_time<@ToUtc
               AND (leave_event.event_time IS NULL OR leave_event.event_time>@FromUtc)
-            ORDER BY enter_event.event_time,enter_event.appointment_id FOR JSON PATH,INCLUDE_NULL_VALUES),N'[]')) AS Occupancies
+            ORDER BY enter_event.event_time,bp.appointment_id FOR JSON PATH,INCLUDE_NULL_VALUES),N'[]')) AS Occupancies
     FROM dbo.port p WHERE p.port_code=@HomePortCode
     FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER
 ) AS Payload;

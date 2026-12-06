@@ -130,6 +130,8 @@ if ($databaseState -eq 'MISSING') {
 # Starting the environment must not migrate references, rewrite procedures or rename business numbers.
 $verificationQuery = @"
 SET NOCOUNT ON;
+IF EXISTS(SELECT 1 FROM sys.databases WHERE database_id=DB_ID() AND is_auto_close_on=1)
+    PRINT 'AUTO_CLOSE is ON: disable it explicitly as documented in database/README.md to avoid repeated cold starts.';
 DECLARE @table_count int = (SELECT COUNT(*) FROM sys.tables WHERE schema_id = SCHEMA_ID(N'dbo') AND is_ms_shipped = 0);
 DECLARE @view_count int = (SELECT COUNT(*) FROM sys.views WHERE schema_id = SCHEMA_ID(N'dbo') AND name IN (N'v_port_event', N'v_anchorage_queue', N'v_current_berth_plan'));
 DECLARE @procedure_count int = (SELECT COUNT(*) FROM sys.procedures WHERE schema_id = SCHEMA_ID(N'dbo') AND is_ms_shipped = 0);
