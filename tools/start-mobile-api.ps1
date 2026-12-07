@@ -33,6 +33,7 @@ try {
         $allowedScenes = @{
             'PortQueueMobileShowcase' = 'artifacts/showcase/photos'
             'PortQueueMobileDefense20261209PM' = 'artifacts/showcase/defense-20261209-afternoon/photos'
+            'PortQueueMobileDefense20261209Final' = 'artifacts/showcase/defense-20261209-final/photos'
         }
         if (-not $allowedScenes.ContainsKey([string]$scene.database) -or
             $allowedScenes[[string]$scene.database] -ne [string]$scene.photoDirectory) {

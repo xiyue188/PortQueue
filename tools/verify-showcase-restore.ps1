@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][ValidatePattern('^\d{14}$')][string]$BackupId)
+param([Parameter(Mandatory)][ValidatePattern('^\d{14}$')][string]$BackupId,[switch]$AllowEmptyPhotos)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $dir=Join-Path $root "artifacts/showcase/backups/$BackupId"
@@ -38,10 +38,10 @@ try {
         if ((Get-FileHash $output).Hash -notin @($proof.photos.sha256)) {throw 'Restored photo bytes do not match the paired backup'}
         $checked++
     }
-    if($checked -lt 1){throw 'No real photo in restore; cannot claim photo recovery'}
+    if($checked -lt 1 -and (-not $AllowEmptyPhotos -or [int]$expectedCounts[2] -ne 0)){throw 'No real photo in restore; cannot claim photo recovery'}
     if ($checked -ne [int]$expectedCounts[2]) {throw 'Restored photo count does not match the showcase backup'}
-    @{restored=$proof.restored;reportCount=$reports.totalCount;photoCount=$checked;result='PASS authenticated restored report details, counts and photo bytes';checkedAt=(Get-Date).ToString('o')}|ConvertTo-Json|Set-Content (Join-Path $dir 'api-verification.json')
-    Write-Output "PASS restored authenticated reports and $checked photo(s)."
+    @{restored=$proof.restored;reportCount=$reports.totalCount;photoCount=$checked;result=$(if($checked){'PASS authenticated restored report details, counts and photo bytes'}else{'PASS authenticated fresh starting baseline; zero photos by design; photo recovery not claimed'});checkedAt=(Get-Date).ToString('o')}|ConvertTo-Json|Set-Content (Join-Path $dir 'api-verification.json')
+    Write-Output "PASS restored authenticated reports: $($reports.totalCount); photos: $checked. Empty starting baseline does not certify photo recovery."
 } finally {
     if($process -and -not $process.HasExited){Stop-Process -Id $process.Id}
     foreach($n in $names){[Environment]::SetEnvironmentVariable($n,$before[$n],'Process')}

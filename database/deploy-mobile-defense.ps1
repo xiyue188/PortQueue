@@ -1,15 +1,18 @@
 [CmdletBinding()]
-param([datetime]$DefenseDate='2026-12-09',[switch]$PlanOnly)
+param([datetime]$DefenseDate='2026-12-09',[switch]$PlanOnly,[switch]$Final)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-$db='PortQueueMobileDefense20261209PM'
+$db=if($Final){'PortQueueMobileDefense20261209Final'}else{'PortQueueMobileDefense20261209PM'}
+$sceneFolder=if($Final){'defense-20261209-final'}else{'defense-20261209-afternoon'}
+$identityBase=if($Final){300000}else{100000}
+$taskBase=if($Final){400000}else{200000}
 if($DefenseDate.ToString('yyyyMMdd') -ne '20261209'){throw 'This reviewed batch targets only the December 9 defense.'}
 $now=[datetime]::UtcNow
 $fact=$now.AddHours(-8)
 $fact=[datetime]::new($fact.Year,$fact.Month,$fact.Day,$fact.Hour,$fact.Minute,0,[DateTimeKind]::Utc)
 $future=[datetime]::SpecifyKind($DefenseDate.Date.AddHours(10),[DateTimeKind]::Utc) # 18:00 Shanghai (afternoon defense); future berth windows remain independent of actual events.
 if($future -le $now -or $future -gt $now.AddDays(30)){throw 'Defense plan must still be in the future within 30 days.'}
-$dir=Join-Path $root 'artifacts/showcase/defense-20261209-afternoon'
+$dir=Join-Path $root "artifacts/showcase/$sceneFolder"
 $out=Join-Path $dir 'sql'
 New-Item -ItemType Directory -Force $out | Out-Null
 $manifest=Join-Path $dir 'manifest.json'
@@ -24,14 +27,14 @@ $dates=@{
  '2026-11-09'=$future
 }
 $paths=foreach($name in $scripts){
- $sql=[IO.File]::ReadAllText((Join-Path $PSScriptRoot $name)).Replace('[PortQueue]',"[$db]").Replace("N'PortQueue'","N'$db'").Replace('PortQueueMobileShowcase',$db)
+ $sql=[IO.File]::ReadAllText((Join-Path $PSScriptRoot $name)).Replace('[PortQueue]',"[$db]").Replace("N'PortQueue'","N'$db'").Replace('PortQueueMobileShowcase',$db).Replace('PortQueueMobileDefense20261209PM',$db)
  if($name -eq '13_seed_port_scenarios.sql'){
   foreach($key in $dates.Keys){$sql=$sql.Replace("'$key'",("'"+$dates[$key].ToString('yyyy-MM-ddTHH:mm:ss')+"'"))}
   $needle='            SET @departure=DATEADD(hour,14+@group%4*4,@arrival);'
   if(-not $sql.Contains($needle)){throw 'Seed template changed; review the direct-arrival timing injection.'}
   $sql=$sql.Replace($needle,"            IF @n=2 SET @arrival=DATEADD(hour,8,CONVERT(datetime2(0),'$($future.ToString('yyyy-MM-ddTHH:mm:ss'))'));`r`n$needle")
   # Fresh identity ranges prevent the new instance from aliasing old phone snapshots/drafts.
-  $identity="DBCC CHECKIDENT ('dbo.user_account', RESEED, 100000) WITH NO_INFOMSGS;`r`nDBCC CHECKIDENT ('dbo.port_call', RESEED, 200000) WITH NO_INFOMSGS;`r`nDBCC CHECKIDENT ('dbo.arrival_appointment', RESEED, 200000) WITH NO_INFOMSGS;`r`nGO`r`n"
+  $identity="DBCC CHECKIDENT ('dbo.user_account', RESEED, $identityBase) WITH NO_INFOMSGS;`r`nDBCC CHECKIDENT ('dbo.port_call', RESEED, $taskBase) WITH NO_INFOMSGS;`r`nDBCC CHECKIDENT ('dbo.arrival_appointment', RESEED, $taskBase) WITH NO_INFOMSGS;`r`nGO`r`n"
   $sql=$identity+$sql
  }
  foreach($m in [regex]::Matches($sql,'(?im)^\s*USE\s+\[([^\]]+)\]')){if($m.Groups[1].Value -notin @('master',$db)){throw "Unexpected DB context in $name"}}
@@ -49,5 +52,5 @@ foreach($path in $paths){
  Write-Output "PASS $([IO.Path]::GetFileName($path))"
 }
 New-Item -ItemType Directory -Force (Join-Path $dir 'photos') | Out-Null
-[ordered]@{database=$db;sceneDate='2026-12-09';timezone='Asia/Shanghai';apiPort=5182;photoDirectory='artifacts/showcase/defense-20261209-afternoon/photos';sourceCommit=(& git -C $root rev-parse HEAD);createdAt=(Get-Date).ToString('o');factBaseUtc=$fact.ToString('o');plannedBaseUtc=$future.ToString('o');scenarios=@{eta='PQ202611-1002';photo='PQ202611-1003';waiting='PQ202611-1009';history='PQ202611-1006';cancelled='PQ202611-1005';returned='PQ202611-1008';pending='PQ202611-1014'};reports='Awaiting controlled API input';synthetic=$true}|ConvertTo-Json -Depth 5|Set-Content -Encoding UTF8 $manifest
+[ordered]@{database=$db;sceneDate='2026-12-09';timezone='Asia/Shanghai';apiPort=5182;photoDirectory="artifacts/showcase/$sceneFolder/photos";defenseWindowStart='2026-12-09T16:00:00+08:00';defenseWindowEnd='2026-12-09T16:45:00+08:00';sceneRole=$(if($Final){'Fresh final starting scene'}else{'Practice'});sourceCommit=(& git -C $root rev-parse HEAD);createdAt=(Get-Date).ToString('o');factBaseUtc=$fact.ToString('o');plannedBaseUtc=$future.ToString('o');scenarios=@{eta='PQ202611-1002';photo='PQ202611-1003';waiting='PQ202611-1009';history='PQ202611-1006';cancelled='PQ202611-1005';returned='PQ202611-1008';pending='PQ202611-1014'};reports='Awaiting controlled API input';synthetic=$true}|ConvertTo-Json -Depth 5|Set-Content -Encoding UTF8 $manifest
 Write-Output "New defense database ready. Not yet switched to port 5182: $db"

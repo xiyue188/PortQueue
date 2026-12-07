@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([ValidateSet("PortQueueMobileShowcase","PortQueueMobileDefense20261209PM")][string]$Database="PortQueueMobileShowcase")
+param([ValidateSet("PortQueueMobileShowcase","PortQueueMobileDefense20261209PM","PortQueueMobileDefense20261209Final")][string]$Database="PortQueueMobileShowcase")
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 if (@(Get-NetTCPConnection -LocalPort 5182 -State Listen -ErrorAction SilentlyContinue).Count) { throw 'Stop only the identified showcase API before taking a paired database/photo backup.' }
@@ -15,7 +15,7 @@ function Query([string]$sql,[string]$db='master') {
 }
 $null=Query "BACKUP DATABASE [$Database] TO DISK=N'$($backup.Replace("'","''"))' WITH COPY_ONLY,CHECKSUM;"
 $null=Query "RESTORE VERIFYONLY FROM DISK=N'$($backup.Replace("'","''"))' WITH CHECKSUM;"
-$photoRelative=if($Database -eq 'PortQueueMobileShowcase'){'artifacts/showcase/photos'}else{'artifacts/showcase/defense-20261209-afternoon/photos'}
+$photoRelative=if($Database -eq 'PortQueueMobileShowcase'){'artifacts/showcase/photos'}elseif($Database -eq 'PortQueueMobileDefense20261209PM'){'artifacts/showcase/defense-20261209-afternoon/photos'}else{'artifacts/showcase/defense-20261209-final/photos'}
 $photoSource=Join-Path $root $photoRelative
 $photoBackup=Join-Path $dir 'photos'
 New-Item -ItemType Directory $photoBackup | Out-Null

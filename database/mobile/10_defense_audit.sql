@@ -1,6 +1,6 @@
 -- Read-only initial-scene acceptance. Never repairs or deletes user input.
 SET NOCOUNT ON; SET QUOTED_IDENTIFIER ON;
-IF DB_NAME()<>N'PortQueueMobileDefense20261209PM' THROW 52580,'Afternoon defense instance required.',1;
+IF DB_NAME() NOT IN(N'PortQueueMobileDefense20261209PM',N'PortQueueMobileDefense20261209Final') THROW 52580,'Afternoon defense instance required.',1;
 DBCC CHECKDB WITH NO_INFOMSGS;
 DBCC CHECKCONSTRAINTS WITH ALL_CONSTRAINTS, NO_INFOMSGS;
 IF (SELECT COUNT(*) FROM dbo.arrival_appointment)<>48 THROW 52582,'Expected complete task catalog.',1;
@@ -19,9 +19,16 @@ IF EXISTS(SELECT 1 FROM dbo.mobile_report m WHERE m.report_type='ETA' AND
  THROW 52585,'ETA belongs to arrived task.',1;
 IF EXISTS(SELECT 1 FROM dbo.mobile_report WHERE description LIKE N'%验证%' OR description LIKE N'%测试%' OR description LIKE N'%M6%')
  THROW 52586,'Initial scene has development text; inspect, never silently hide.',1;
-IF (SELECT COUNT(*) FROM dbo.user_account WHERE username LIKE 'pq.%' AND user_id>100000)<>4
+DECLARE @identityBase bigint=CASE WHEN DB_NAME()=N'PortQueueMobileDefense20261209Final' THEN 300000 ELSE 100000 END;
+IF (SELECT COUNT(*) FROM dbo.user_account WHERE username LIKE 'pq.%' AND user_id>@identityBase AND user_id<@identityBase+100000)<>4
  THROW 52587,'New authenticated user scope expected.',1;
 SELECT appointment_status_code,COUNT(*) records FROM dbo.arrival_appointment GROUP BY appointment_status_code;
 SELECT report_type,status_code,COUNT(*) records FROM dbo.mobile_report GROUP BY report_type,status_code;
 SELECT COUNT(*) AS photo_count FROM dbo.report_photo;
+-- The classroom slot is 16:00-16:45 Shanghai; main future windows must follow it.
+IF EXISTS(SELECT 1 FROM dbo.berth_plan_revision r JOIN dbo.berth_plan p ON p.berth_plan_id=r.berth_plan_id
+ JOIN dbo.arrival_appointment a ON a.appointment_id=p.appointment_id
+ WHERE a.appointment_no IN('PQ202611-1002','PQ202611-1003') AND r.is_current=1
+ AND r.planned_berthing_at<CONVERT(datetime2(0),'2026-12-09T08:45:00'))
+ THROW 52588,'Main story berth is no longer future at end of defense slot.',1;
 PRINT 'PASS defense date, constraints, current windows, task stages, text and identity scopes';

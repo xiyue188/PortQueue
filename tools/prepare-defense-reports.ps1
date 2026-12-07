@@ -1,9 +1,12 @@
 [CmdletBinding()]
-param([ValidateSet('http://127.0.0.1:5184','http://127.0.0.1:5182')][string]$BaseUrl='http://127.0.0.1:5184')
+param([ValidateSet('http://127.0.0.1:5184','http://127.0.0.1:5182')][string]$BaseUrl='http://127.0.0.1:5184',[switch]$Final)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-$scene=Get-Content (Join-Path $root 'artifacts/showcase/defense-20261209-afternoon/manifest.json') -Raw|ConvertFrom-Json
-if($scene.database -ne 'PortQueueMobileDefense20261209PM'){throw 'Reviewed defense manifest required'}
+$sceneFolder=if($Final){'defense-20261209-final'}else{'defense-20261209-afternoon'}
+$expectedDatabase=if($Final){'PortQueueMobileDefense20261209Final'}else{'PortQueueMobileDefense20261209PM'}
+$minimumUserId=if($Final){300000}else{100000}
+$scene=Get-Content (Join-Path $root "artifacts/showcase/$sceneFolder/manifest.json") -Raw|ConvertFrom-Json
+if($scene.database -ne $expectedDatabase){throw 'Reviewed defense manifest required'}
 function Login([string]$name){
  $web=New-Object Microsoft.PowerShell.Commands.WebRequestSession
  $initial=Invoke-RestMethod "$BaseUrl/api/session" -WebSession $web
@@ -11,7 +14,7 @@ function Login([string]$name){
  if(-not $options.defaultPassword){throw 'Local controlled account presets required'}
  $body=@{username=$name;password=$options.defaultPassword}|ConvertTo-Json
  $auth=Invoke-RestMethod "$BaseUrl/api/session/login" -Method Post -WebSession $web -Headers @{'X-CSRF-TOKEN'=$initial.csrfToken} -ContentType application/json -Body $body
- if([long]$auth.user.userId -le 100000){throw 'Wrong environment/old identity range; no business writes allowed'}
+ if([long]$auth.user.userId -le $minimumUserId -or [long]$auth.user.userId -ge ($minimumUserId+100000)){throw 'Wrong environment/old identity range; no business writes allowed'}
  @{web=$web;token=$auth.csrfToken;user=$auth.user}
 }
 $field=Login 'pq.recorder';$dispatch=Login 'pq.dispatcher'
@@ -50,5 +53,5 @@ $records=foreach($s in $specs){
  if(($before.publishedPlan|ConvertTo-Json -Compress) -ne ($after.publishedPlan|ConvertTo-Json -Compress) -or $after.queue -or $after.hasArrivalFact){throw 'ETA changed authoritative facts'}
  [ordered]@{reportId=$read.reportId;appointmentNo=$read.appointmentNo;shipName=$read.shipName;type=$read.reportType;status=$read.statusCode;eta=$read.proposedEta;description=$read.description;comment=$read.processComment}
 }
-[ordered]@{database=$scene.database;sceneDate=$scene.sceneDate;checkedAt=(Get-Date).ToString('o');records=@($records);photo='Awaiting the user real capture; zero placeholder photos';source='Controlled API input, fixed request IDs; original receipts replayed'}|ConvertTo-Json -Depth 6|Set-Content -Encoding UTF8 (Join-Path $root 'artifacts/showcase/defense-20261209-afternoon/report-manifest.json')
+[ordered]@{database=$scene.database;sceneDate=$scene.sceneDate;checkedAt=(Get-Date).ToString('o');records=@($records);photo='Awaiting the user real capture; zero placeholder photos';source='Controlled API input, fixed request IDs; original receipts replayed'}|ConvertTo-Json -Depth 6|Set-Content -Encoding UTF8 (Join-Path $root "artifacts/showcase/$sceneFolder/report-manifest.json")
 $records|ForEach-Object {Write-Output "$($_.shipName) / $($_.status) / $($_.eta)"}
