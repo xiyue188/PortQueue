@@ -19,6 +19,12 @@ DECLARE @as_of datetime2(0)=TRY_CONVERT(datetime2(0),SESSION_CONTEXT(N'defense_a
     @source varchar(40)='defense-20261216-v1';
 IF @as_of IS NULL OR @as_of>SYSUTCDATETIME() OR @target IS NULL
     THROW 53951,N'必须提供不晚于真实时钟的UTC快照时间及答辩日期。',1;
+-- The source tag is an immutable import version retained for old snapshots; the actual date is @target.
+DECLARE @defense_start datetime2(0)=COALESCE(TRY_CONVERT(datetime2(0),SESSION_CONTEXT(N'defense_starts_at')),DATEADD(minute,330,CONVERT(datetime2(0),@target))),
+    @defense_end datetime2(0)=COALESCE(TRY_CONVERT(datetime2(0),SESSION_CONTEXT(N'defense_ends_at')),DATEADD(hour,6,CONVERT(datetime2(0),@target)));
+IF @defense_end<=@defense_start OR CONVERT(date,DATEADD(hour,8,@defense_start))<>@target
+    OR CONVERT(date,DATEADD(hour,8,@defense_end))<>@target
+    THROW 53951,N'答辩起止时刻必须按UTC传入，且属于同一答辩日期、结束晚于开始。',1;
 BEGIN TRY
     BEGIN TRANSACTION;
     DECLARE @lock int;
@@ -28,7 +34,9 @@ BEGIN TRY
     BEGIN
         IF NOT EXISTS(SELECT 1 FROM dbo.audit_log WHERE table_name='defense_dataset' AND record_id=@source
             AND TRY_CONVERT(datetime2(0),JSON_VALUE(new_data_json,'$.dataset_as_of'))=@as_of
-            AND TRY_CONVERT(date,JSON_VALUE(new_data_json,'$.target_date'))=@target)
+            AND TRY_CONVERT(date,JSON_VALUE(new_data_json,'$.target_date'))=@target
+            AND COALESCE(TRY_CONVERT(datetime2(0),JSON_VALUE(new_data_json,'$.defense_starts_at')),@defense_start)=@defense_start
+            AND COALESCE(TRY_CONVERT(datetime2(0),JSON_VALUE(new_data_json,'$.defense_ends_at')),@defense_end)=@defense_end)
             THROW 53953,N'该库已有其他快照或未完整导入；请创建新答辩库，不能移动既有业务时间。',1;
         COMMIT;
         RETURN;
@@ -204,8 +212,8 @@ BEGIN TRY
         ('GENERAL_READY',30,'CONFIRMED',3,DATEADD(hour,6,@as_of),DATEADD(hour,10,@as_of),0,0),
         ('DRAFT_PLAN',31,'DRAFT_PLAN',1,DATEADD(hour,14,@as_of),DATEADD(hour,18,@as_of),0,0),
         ('DRAFT_GENERAL',33,'DRAFT_PLAN',3,DATEADD(hour,16,@as_of),DATEADD(hour,20,@as_of),0,0),
-        ('REGISTRATION',49,'DRAFT',NULL,DATEADD(hour,28,@as_of),DATEADD(hour,36,@as_of),0,0),
-        ('PENDING_REVIEW',50,'PENDING',NULL,DATEADD(hour,20,@as_of),DATEADD(hour,27,@as_of),0,0),
+        ('REGISTRATION',49,'DRAFT',NULL,DATEADD(minute,30,@as_of),DATEADD(hour,8,@as_of),0,0),
+        ('PENDING_REVIEW',50,'PENDING',NULL,DATEADD(hour,1,@as_of),DATEADD(hour,9,@as_of),0,0),
         ('REJECTED_DRAFT',51,'REJECTED',NULL,DATEADD(hour,30,@as_of),DATEADD(hour,38,@as_of),0,0),
         ('INCOMPATIBLE_TANKER',52,'REJECTED',NULL,DATEADD(hour,36,@as_of),DATEADD(hour,44,@as_of),0,0),
         ('CANCELLED_VISIT',32,'CANCELLED',NULL,DATEADD(hour,10,@as_of),DATEADD(hour,18,@as_of),0,0),
@@ -233,7 +241,7 @@ BEGIN TRY
         SET @actual_end=DATEADD(minute,CASE @seq%4 WHEN 0 THEN -15 WHEN 1 THEN 20 WHEN 2 THEN 0 ELSE 35 END,@end);
         IF @kind='RECENT_COMPLETE' SET @actual_end=DATEADD(minute,-10,@as_of);
         SET @arrive=DATEADD(minute,-40,@start);
-        IF @kind='QUEUED' SET @arrive=@start;
+        IF @kind IN ('QUEUED','DRAFT','PENDING') SET @arrive=@start;
         SET @departure=DATEADD(hour,2,@end);
         SET @submit=DATEADD(hour,-48,CASE WHEN @kind='HISTORICAL' THEN @start ELSE @as_of END);
         SET @review=DATEADD(hour,-36,CASE WHEN @kind='HISTORICAL' THEN @start ELSE @as_of END);
@@ -363,6 +371,7 @@ BEGIN TRY
     END;
     INSERT dbo.audit_log(table_name,record_id,operation_type,new_data_json,operator_id)
     VALUES('defense_dataset',@source,'INSERT',(SELECT @source seed_source,@as_of dataset_as_of,@target target_date,
+        @defense_start defense_starts_at,@defense_end defense_ends_at,
         (SELECT COUNT(*) FROM @calls) imported_calls,52 imported_ships,N'合成数据；时间与状态接受正式业务约束，导入不代表真实港口吞吐' provenance
         FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER),@admin);
     COMMIT TRANSACTION;

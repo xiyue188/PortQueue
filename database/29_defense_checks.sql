@@ -4,15 +4,26 @@ USE [PortQueue];
 GO
 SET NOCOUNT ON;
 IF DB_NAME() NOT LIKE 'PortQueueDefense[_]%' THROW 53970,N'请在独立答辩库核验。',1;
-DECLARE @source varchar(40)='defense-20261216-v1',@as_of datetime2(0),@target date,@now datetime2(0)=SYSUTCDATETIME();
+DECLARE @source varchar(40)='defense-20261216-v1',@as_of datetime2(0),@target date,@now datetime2(0)=SYSUTCDATETIME(),
+    @defense_start datetime2(0),@defense_end datetime2(0);
 SELECT @as_of=TRY_CONVERT(datetime2(0),JSON_VALUE(new_data_json,'$.dataset_as_of')),
-    @target=TRY_CONVERT(date,JSON_VALUE(new_data_json,'$.target_date'))
+    @target=TRY_CONVERT(date,JSON_VALUE(new_data_json,'$.target_date')),
+    @defense_start=TRY_CONVERT(datetime2(0),JSON_VALUE(new_data_json,'$.defense_starts_at')),
+    @defense_end=TRY_CONVERT(datetime2(0),JSON_VALUE(new_data_json,'$.defense_ends_at'))
 FROM dbo.audit_log WHERE table_name='defense_dataset' AND record_id=@source AND operation_type='INSERT';
 IF @as_of IS NULL OR @target IS NULL THROW 53971,N'没有完整答辩场景来源记录。',1;
 DECLARE @scenes TABLE(appointment_id bigint PRIMARY KEY,story varchar(40));
 INSERT @scenes SELECT TRY_CONVERT(bigint,record_id),JSON_VALUE(new_data_json,'$.story_key')
 FROM dbo.audit_log WHERE table_name='arrival_appointment' AND operation_type='INSERT' AND JSON_VALUE(new_data_json,'$.seed_source')=@source;
 DECLARE @checks TABLE(name varchar(80) PRIMARY KEY,violations int);
+INSERT @checks VALUES('defense_window_valid',CASE WHEN @defense_start IS NULL AND @defense_end IS NULL THEN 0
+    WHEN @defense_end>@defense_start AND CONVERT(date,DATEADD(hour,8,@defense_start))=@target
+        AND CONVERT(date,DATEADD(hour,8,@defense_end))=@target THEN 0 ELSE 1 END);
+-- Validate original import snapshots, so later rehearsals may legitimately change/complete this visit.
+INSERT @checks SELECT 'initial_registration_window_after_snapshot',COUNT(*) FROM dbo.audit_log
+WHERE table_name='arrival_appointment' AND operation_type='INSERT' AND JSON_VALUE(new_data_json,'$.seed_source')=@source
+    AND JSON_VALUE(new_data_json,'$.story_key') IN ('REGISTRATION','PENDING_REVIEW')
+    AND TRY_CONVERT(datetime2(0),JSON_VALUE(new_data_json,'$.requested_arrival_at'))<=@as_of;
 INSERT @checks VALUES('schema_21_tables_3_views_30_procedures',
     CASE WHEN (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)=21 AND (SELECT COUNT(*) FROM sys.views WHERE is_ms_shipped=0)=3
         AND (SELECT COUNT(*) FROM sys.procedures WHERE is_ms_shipped=0)=30 THEN 0 ELSE 1 END);
@@ -159,6 +170,7 @@ INSERT @checks SELECT 'deviation_has_early_ontime_late_samples',CASE WHEN EXISTS
 DECLARE @failed nvarchar(2048)=(SELECT TOP(1) CONCAT(N'答辩数据核验失败：',name,N'，异常数 ',violations) FROM @checks WHERE violations>0 ORDER BY name);
 IF @failed IS NOT NULL THROW 53972,@failed,1;
 SELECT (SELECT DB_NAME() databaseName,@source source,@as_of asOf,@target targetDate,@now checkedAt,
+    @defense_start defenseStartsAt,@defense_end defenseEndsAt,
     JSON_QUERY((SELECT (SELECT COUNT(*) FROM dbo.ship) ships,(SELECT COUNT(*) FROM dbo.shipping_company) companies,
         (SELECT COUNT(*) FROM dbo.port_call) calls,(SELECT COUNT(*) FROM dbo.arrival_appointment) appointments,
         (SELECT COUNT(*) FROM dbo.port_event) events,(SELECT COUNT(*) FROM dbo.audit_log) auditRecords,

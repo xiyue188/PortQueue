@@ -5,7 +5,15 @@
 param(
     [string]$Server = '(localdb)\PortQueueDev',
     [Parameter(ParameterSetName = 'Create')]
-    [datetime]$TargetDate = '2026-12-16',
+    [datetime]$TargetDate = '2026-12-14',
+    [Parameter(ParameterSetName = 'Create')]
+    [ValidatePattern('^(?:[01][0-9]|2[0-3]):[0-5][0-9]$')]
+    [string]$DefenseStartTime = '13:30',
+    [Parameter(ParameterSetName = 'Create')]
+    [ValidatePattern('^(?:[01][0-9]|2[0-3]):[0-5][0-9]$')]
+    [string]$DefenseEndTime = '14:00',
+    [Parameter(ParameterSetName = 'Create')]
+    [switch]$SetDisplay,
     [Parameter(ParameterSetName = 'Create')]
     [string]$ApiDll,
     [Parameter(Mandatory = $true, ParameterSetName = 'Verify')]
@@ -14,6 +22,13 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path $PSScriptRoot -Parent
+# The defense window describes the presentation, never the SQL clock or an actual event.
+# Validate before creating a database, including equal/reversed windows.
+if ($PSCmdlet.ParameterSetName -eq 'Create') {
+    $defenseStart = [datetimeoffset]::ParseExact(($TargetDate.ToString('yyyy-MM-dd') + 'T' + $DefenseStartTime + ':00+08:00'), 'yyyy-MM-ddTHH:mm:sszzz', [Globalization.CultureInfo]::InvariantCulture)
+    $defenseEnd = [datetimeoffset]::ParseExact(($TargetDate.ToString('yyyy-MM-dd') + 'T' + $DefenseEndTime + ':00+08:00'), 'yyyy-MM-ddTHH:mm:sszzz', [Globalization.CultureInfo]::InvariantCulture)
+    if ($defenseEnd -le $defenseStart) { throw 'DefenseEndTime must be after DefenseStartTime on TargetDate.' }
+}
 function Find-Tool([string]$name, [string]$fallback) {
     $command = Get-Command $name -ErrorAction SilentlyContinue
     if ($command) { return $command.Source }
@@ -99,6 +114,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Create') {
     if ($LASTEXITCODE -ne 0 -or $clock -notmatch '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?$') { throw 'Cannot read SQL UTC clock.' }
     $target = $TargetDate.ToString('yyyy-MM-dd')
     $context = "EXEC sys.sp_set_session_context @key=N'defense_as_of', @value=N'$clock';`nEXEC sys.sp_set_session_context @key=N'defense_target_date', @value=N'$target';`nGO`n"
+    $context += "EXEC sys.sp_set_session_context @key=N'defense_starts_at', @value=N'$($defenseStart.UtcDateTime.ToString('s'))';`nEXEC sys.sp_set_session_context @key=N'defense_ends_at', @value=N'$($defenseEnd.UtcDateTime.ToString('s'))';`nGO`n"
     [void](Invoke-SqlText ($context + (Read-Source '28_defense_scenarios.sql')) $databaseName '28_scenarios')
 }
 $raw = Invoke-SqlText (Read-Source '29_defense_checks.sql') $databaseName '29_checks'
@@ -109,8 +125,13 @@ if ($first -lt 0 -or $last -le $first) { throw 'Missing dataset manifest; inspec
 $json = $raw.Substring($first,$last-$first+1).Replace("`r",'').Replace("`n",'')
 $manifest = $json | ConvertFrom-Json
 [IO.File]::WriteAllText((Join-Path $snapshotDirectory 'manifest.json'), $json, [Text.UTF8Encoding]::new($false))
-$runtime = [ordered]@{server=$Server;database=$databaseName;connectionString=$connection;asOf=$manifest.asOf;targetDate=$manifest.targetDate;manifest=(Join-Path $snapshotDirectory 'manifest.json')}
+$runtime = [ordered]@{server=$Server;database=$databaseName;connectionString=$connection;asOf=$manifest.asOf;targetDate=$manifest.targetDate;defenseStartsAt=$manifest.defenseStartsAt;defenseEndsAt=$manifest.defenseEndsAt;manifest=(Join-Path $snapshotDirectory 'manifest.json')}
 [IO.File]::WriteAllText((Join-Path $snapshotDirectory 'runtime.json'), ($runtime | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+if ($SetDisplay) {
+    # Select only an already verified snapshot. Running services keep their connection until explicitly restarted.
+    $runtime['purpose'] = 'display'
+    [IO.File]::WriteAllText((Join-Path $repoRoot 'artifacts/defense-data/current-display.json'), ($runtime | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+}
 Write-Host "Verified snapshot: $databaseName"
 Write-Host "Manifest: $snapshotDirectory/manifest.json"
 Write-Host 'To rehearse, stop only your PortQueue backend, then run in a new VS Code terminal:'

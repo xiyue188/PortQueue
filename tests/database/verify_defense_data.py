@@ -121,6 +121,9 @@ def main():
     context = (f"DECLARE @a datetime2(0)='{manifest['asOf']}',@d date='{manifest['targetDate']}';"
                "EXEC sys.sp_set_session_context @key=N'defense_as_of',@value=@a;"
                "EXEC sys.sp_set_session_context @key=N'defense_target_date',@value=@d;\nGO\n")
+    if manifest.get('defenseStartsAt') and manifest.get('defenseEndsAt'):
+        context += (f"EXEC sys.sp_set_session_context @key=N'defense_starts_at',@value=N'{manifest['defenseStartsAt']}';"
+                    f"EXEC sys.sp_set_session_context @key=N'defense_ends_at',@value=N'{manifest['defenseEndsAt']}';\nGO\n")
     seed = source('28_defense_scenarios.sql', db)
     run(context + seed, db)
     if signature(db) != before:
@@ -130,6 +133,12 @@ def main():
     changed = (f"DECLARE @a datetime2(0)=DATEADD(second,-1,CONVERT(datetime2(0),'{manifest['asOf']}'));"
                "EXEC sys.sp_set_session_context @key=N'defense_as_of',@value=@a;\nGO\n")
     run(context + changed + seed, db, 53953)
+    if manifest.get('defenseStartsAt'):
+        changed_window = (f"DECLARE @w datetime2(0)=DATEADD(minute,1,CONVERT(datetime2(0),'{manifest['defenseStartsAt']}'));"
+                          "EXEC sys.sp_set_session_context @key=N'defense_starts_at',@value=@w;\nGO\n")
+        run(context + changed_window + seed, db, 53953)
+        reversed_window = (f"EXEC sys.sp_set_session_context @key=N'defense_ends_at',@value=N'{manifest['defenseStartsAt']}';\nGO\n")
+        run(context + reversed_window + seed, db, 53951)
     run(seed, db, 53951)
     if signature(db) != before:
         raise AssertionError('Rejected import changed data or audit')
@@ -153,6 +162,8 @@ VALUES('9806000','990060000',N'非本批现有船舶',@type,180,25,10,30000,@com
         run(f'ALTER DATABASE [{scratch}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{scratch}];', 'master')
     passed = ['readonly_fact_checks', 'same_source_no_reset', 'future_rejected', 'changed_asof_rejected',
               'missing_context_rejected', 'all_rows_and_audit_unchanged', 'unknown_nonempty_preserved']
+    if manifest.get('defenseStartsAt'):
+        passed += ['changed_defense_window_rejected', 'reversed_defense_window_rejected']
     if ARGS.exercise_lifecycle:
         lifecycle_regressions(db)
         if signature(db) != before:

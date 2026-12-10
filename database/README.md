@@ -176,7 +176,7 @@ foreach ($file in @('10_seed_demo.sql','12_refresh_sample_labels.sql','13_seed_p
 
 数据整理使用独立新库，详见[答辩数据与业务故事](../docs/data/defense-dataset.md)。在根目录Release构建后执行`powershell -ExecutionPolicy Bypass -File .\database\prepare-defense-data.ps1`；工具创建新库、部署当前对象、初始化真实开发账号、执行28并用29核验，输出清单和启动命令。它不会修改默认PortQueue连接、覆盖旧快照或重置用户操作。不要把28/29直接在开发库运行，它们会拒绝非答辩库。
 
-`-VerifyDatabase <完整库名>`只读检查现有快照；`tests/database/verify_defense_data.py`检查幂等与非空/未来参数保护。目标日期默认2026-12-16，事实仍以真实SQL时钟为准，临近答辩显式准备新快照。备份、数据库文件、运行日志与清单位于忽略目录，不提交Git。
+`-VerifyDatabase <完整库名>`只读检查现有快照；`tests/database/verify_defense_data.py`检查幂等与非空/未来参数保护。目标日期默认2026-12-14、答辩时间13:30—14:00（北京时间），事实仍以真实SQL时钟为准，临近答辩显式准备新快照。备份、数据库文件、运行日志与清单位于忽略目录，不提交Git。
 
 ## 阶段 3B 更新
 
