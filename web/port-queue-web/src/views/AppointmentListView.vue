@@ -102,8 +102,19 @@ async function reconcileRegistration(id: string) {
 }
 let listVisited = false
 let listInvalidated = false
+let appointmentEpoch = 0
+function readListAndDetail() {
+  const epoch = appointmentEpoch, id = detail.requestedId.value
+  return load().then(loaded => {
+    if (loaded && epoch === appointmentEpoch && !document.hidden && activeView.value === 'appointments'
+      && !error.value && id === detail.requestedId.value) detail.retry()
+  })
+}
 function ensureList() {
-  if (!listVisited || listInvalidated) { listVisited = true; listInvalidated = false; void load() }
+  if (loading.value) return
+  if (!listVisited || listInvalidated || error.value) {
+    listVisited = true; listInvalidated = false; void readListAndDetail(); return
+  }
   // 关联业务写入只让详情过期，保留由搜索或跨页入口选中的到访。
   if (detail.requestedId.value && !detail.item.value && !detail.loading.value) detail.retry()
 }
@@ -134,7 +145,12 @@ function refresh() {
     case 'queue': void anchorageView.value?.refresh(); break
     case 'plans': void berthView.value?.refresh(); break
     case 'overview': void refreshOverview(); break
-    case 'appointments': listVisited = true; detail.invalidate(); void load(); detail.retry(); break
+    case 'appointments': {
+      listVisited = true; detail.invalidate()
+      // Refresh the detail only after its list recovers; an explicit later object lookup remains independent.
+      void readListAndDetail()
+      break
+    }
   }
 }
 async function openAnchorage(id: string) { switchView('queue'); await nextTick(); await anchorageView.value?.locateAppointment(id) }
@@ -160,8 +176,26 @@ function openStatus(status: AppointmentStatus | '') {
   detail.clear(); keyword.value = ''; listVisited = true
   switchView('appointments'); void search('', status)
 }
-onMounted(() => { void accountSession.refresh(); refresh(); if (activeView.value === 'appointments') ensureList(); window.addEventListener('popstate', historyChange) })
-onScopeDispose(() => window.removeEventListener('popstate', historyChange))
+// Hidden workspaces stay mounted. Cancel their in-flight ownership, while retaining successful caches and filters.
+function suspendAppointmentReads(identityChanged = false) {
+  appointmentEpoch++
+  if (loading.value || identityChanged) { list.invalidate(); listInvalidated = listVisited }
+  if (detail.loading.value || identityChanged) detail.invalidate()
+}
+watch(activeView, (view, previous) => {
+  if (previous === 'appointments' && view !== previous) suspendAppointmentReads()
+  if (view === 'appointments' && !document.hidden) ensureList()
+}, { flush: 'sync' })
+watch(() => { const user = accountSession.session.value?.user; return user ? `${user.userId}:${user.roleCode}` : '' }, () => {
+  suspendAppointmentReads(true)
+  if (activeView.value === 'appointments' && !document.hidden && listVisited) ensureList()
+}, { flush: 'sync' })
+function appointmentVisibility() {
+  if (document.hidden) suspendAppointmentReads()
+  else if (activeView.value === 'appointments') ensureList()
+}
+onMounted(() => { void accountSession.refresh(); refresh(); if (activeView.value === 'appointments') ensureList(); window.addEventListener('popstate', historyChange); document.addEventListener('visibilitychange', appointmentVisibility) })
+onScopeDispose(() => { window.removeEventListener('popstate', historyChange); document.removeEventListener('visibilitychange', appointmentVisibility) })
 </script>
 
 <template>

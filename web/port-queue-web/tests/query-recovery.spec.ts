@@ -13,6 +13,7 @@ for (const hidden of ['overview','appointments']) test(`隐藏${hidden}的慢请
   })
   try {
     await page.goto(`/#${hidden}`)
+    await expect(page.locator('.account-identity strong')).toHaveText('周航')
     await page.getByRole('navigation',{name:'业务导航'}).getByRole('button',{name:'锚地排队',exact:true}).click()
     await expect(page.locator('.anchorage-workspace [role=alert]').first()).toBeVisible()
     const refresh = page.getByRole('button',{name:'刷新',exact:true})
@@ -22,6 +23,42 @@ for (const hidden of ['overview','appointments']) test(`隐藏${hidden}的慢请
     await expect(page.locator('.anchorage-workspace')).toHaveAttribute('aria-busy','false')
     expect(reads).toBe(2)
   } finally { release() }
+})
+
+test('预约刷新在途离页再返回：旧响应不能续读详情，失败往返先恢复清单',async({page})=>{
+  await page.goto('/#appointments')
+  await expect(page.locator('#appointment-detail')).toBeVisible()
+  let release!:()=>void,started!:()=>void
+  const held=new Promise<void>(r=>{release=r}),pending=new Promise<void>(r=>{started=r})
+  let lists=0,details=0
+  page.on('request',r=>{if(/^\/api\/appointments\/\d+$/.test(new URL(r.url()).pathname))details++})
+  await page.route(url=>url.pathname==='/api/appointments',async route=>{
+    if(++lists===1){const response=await route.fetch();started();await held;await route.fulfill({response}).catch(()=>{})}
+    else await route.continue()
+  })
+  try{
+    await page.getByRole('button',{name:'刷新',exact:true}).click();await pending
+    await page.getByRole('navigation').getByRole('button',{name:'总览',exact:true}).click()
+    await page.getByRole('navigation').getByRole('button',{name:'进港预约',exact:true}).click()
+    await expect(page.locator('.appointments-pane .query-progress')).toHaveCount(0)
+    await expect(page.locator('#appointment-detail')).toBeVisible()
+    const recoveredDetails=details;release();await page.waitForTimeout(300)
+    expect(details).toBe(recoveredDetails)
+    await page.unrouteAll({behavior:'ignoreErrors'})
+    await page.route(url=>url.pathname==='/api/appointments',route=>route.fulfill({status:503,json:{}}))
+    await page.getByRole('button',{name:'刷新',exact:true}).click()
+    await expect(page.locator('.appointments-pane [role=alert]')).toBeVisible()
+    await expect(page.locator('#appointment-detail')).toHaveCount(0)
+    await page.getByRole('navigation').getByRole('button',{name:'总览',exact:true}).click()
+    await page.getByRole('navigation').getByRole('button',{name:'进港预约',exact:true}).click()
+    await expect(page.locator('.appointments-pane [role=alert]')).toBeVisible()
+    await expect(page.locator('#appointment-detail')).toHaveCount(0)
+    await page.unrouteAll({behavior:'ignoreErrors'})
+    await page.getByRole('navigation').getByRole('button',{name:'总览',exact:true}).click()
+    await page.getByRole('navigation').getByRole('button',{name:'进港预约',exact:true}).click()
+    await expect(page.locator('.appointments-pane [role=alert]')).toHaveCount(0)
+    await expect(page.locator('#appointment-detail')).toBeVisible()
+  }finally{release()}
 })
 
 test('锚地首次加载不把尚未读取的队列显示为零艘', async ({page}) => {

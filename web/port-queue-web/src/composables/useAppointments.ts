@@ -34,6 +34,7 @@ export function useAppointments(pageSize = 20) {
       rows.value = page.items
       totalCount.value = page.totalCount
       lastUpdated.value = new Date()
+      return true
     } catch (failure: unknown) {
       if (current !== requestId) return
       rows.value = []
