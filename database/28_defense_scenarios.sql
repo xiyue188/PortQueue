@@ -212,7 +212,7 @@ BEGIN TRY
         ('GENERAL_READY',30,'CONFIRMED',3,DATEADD(hour,6,@as_of),DATEADD(hour,10,@as_of),0,0),
         ('DRAFT_PLAN',31,'DRAFT_PLAN',1,DATEADD(hour,14,@as_of),DATEADD(hour,18,@as_of),0,0),
         ('DRAFT_GENERAL',33,'DRAFT_PLAN',3,DATEADD(hour,16,@as_of),DATEADD(hour,20,@as_of),0,0),
-        ('REGISTRATION',49,'DRAFT',NULL,DATEADD(minute,30,@as_of),DATEADD(hour,8,@as_of),0,0),
+        ('REGISTRATION',49,'DRAFT',NULL,DATEADD(hour,2,@as_of),DATEADD(hour,8,@as_of),0,0),
         ('PENDING_REVIEW',50,'PENDING',NULL,DATEADD(hour,1,@as_of),DATEADD(hour,9,@as_of),0,0),
         ('REJECTED_DRAFT',51,'REJECTED',NULL,DATEADD(hour,30,@as_of),DATEADD(hour,38,@as_of),0,0),
         ('INCOMPATIBLE_TANKER',52,'REJECTED',NULL,DATEADD(hour,36,@as_of),DATEADD(hour,44,@as_of),0,0),
