@@ -47,11 +47,11 @@ powershell -ExecutionPolicy Bypass -File .\database\bootstrap-localdb.ps1
 
 ## 当前运行方式
 
-当前已完成 **第七阶段7A—7D（2026-12-05）**。正式开放总览、进港预约、锚地排队、泊位计划、进出港记录、查询统计与真实认证；管理员另有“基础资料”入口。业务主线从资料建档、预约、按需锚泊和泊位安排，延伸至实际进港/靠离泊、事实更正及统计追溯，均从SQL Server读取。
+当前已完成 **第七阶段7A—7E软件收尾验收（2026-12-10）**。正式开放总览、进港预约、锚地排队、泊位计划、进出港记录、查询统计与真实认证；管理员另有“基础资料”入口。业务主线从资料建档、预约、按需锚泊和泊位安排，延伸至实际进港/靠离泊、事实更正及统计追溯，均从SQL Server读取。
 
 登录后打开“查询统计”：在“等泊与泊位利用”“靠泊准点分析”中选择日期、船舶、泊位和预约状态，点击图形查看明细并追溯同次到访，CSV导出当前全部样本。统计与导出绑定同一观察快照，事实改变或快照过期时须刷新。已有统计库按`database/README.md`的14→25→26→27→09→06显式升级，再重启后端；当前21表、3视图、30过程，不重装种子数据。
 
-[统计HTML原型](docs/design/statistics-prototype/index.html)、[船舶与公司](docs/design/reference-data-prototype/index.html)、[港口与设施](docs/design/facility-prototype/index.html)、[字典与账号](docs/design/governance-prototype/index.html)原型保留为设计依据，原型修改只在内存中，刷新恢复。正式“基础资料”已接真实API：管理员维护公司/船舶、资源层级与能力、SHIP_TYPE和既有四角色账号；标准表单→差异核对→事务保存，引用受保护、历史不删除、密码不进审计。新增船可供调度员预约选用。结果见[7D交付review](docs/reviews/2026-12-05-stage7d-reference-data.md)。最终数据整理和全系统终验继续暂缓。
+[统计HTML原型](docs/design/statistics-prototype/index.html)、[船舶与公司](docs/design/reference-data-prototype/index.html)、[港口与设施](docs/design/facility-prototype/index.html)、[字典与账号](docs/design/governance-prototype/index.html)原型保留为设计依据，原型修改只在内存中，刷新恢复。正式“基础资料”已接真实API：管理员维护公司/船舶、资源层级与能力、SHIP_TYPE和既有四角色账号；标准表单→差异核对→事务保存，引用受保护、历史不删除、密码不进审计。新增船可供调度员预约选用。结果见[7D交付review](docs/reviews/2026-12-05-stage7d-reference-data.md)。已完成独立展示数据整理，已按12月14日13:30—14:00完成7E软件收尾验收；当前结果见[验收计划](docs/acceptance-plan.md)。
 
 数据库脚本通过 SQL Server 扩展或 `sqlcmd` 执行一次即可，不需要长期占用一个终端。使用 LocalDB 时，先确认 `(localdb)\PortQueueDev` 实例处于 Running；运行时建议保留两个长期终端，若正在恢复数据库则临时使用第三个终端：
 

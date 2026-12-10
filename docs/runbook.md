@@ -1,6 +1,6 @@
 # PortQueue VS Code 启停与验证手册
 
-更新：2026-12-05。当前开放总览、预约、锚地、泊位、进出港记录、统计；管理员另有基础资料。当前范围见[阶段计划](stage-plans.md)，中期说明保留为历史记录。已有统计库升级资料模块按`database/README.md`执行14→25→26→27→09→06，再构建重启API；不重复建表或导入场景。
+更新：2026-12-10。当前开放总览、预约、锚地、泊位、进出港记录、统计；管理员另有基础资料。当前范围见[阶段计划](stage-plans.md)，中期说明保留为历史记录。已有统计库升级资料模块按`database/README.md`执行14→25→26→27→09→06，再构建重启API；不重复建表或导入场景。
 
 ## 日常启动：两个长期终端
 
@@ -125,3 +125,25 @@ pnpm.cmd --dir web/port-queue-web run test:e2e
 ```
 
 Playwright 使用本机 Edge，自动启动测试 Vite 或复用已有 5173；查询测试读取开发库，写入测试创建独立随机库及 5280 API 后清理，不修改开发库的预约。需要已装载原场景作为搜索样本，但总量和待审核数不再写死，保留用户新增数据。截图在 `.impeccable/review/`，结果和失败 trace 在 `artifacts/`，都不提交。结束后核对 5173/5180；原本由用户启动的服务由用户停止。
+
+## 展示库与开发库切换
+
+正式答辩为 **12月14日13:30—14:00**。在13:00左右准备新快照，或平时需要重新从头演练时执行：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\database\prepare-defense-data.ps1 -SetDisplay
+```
+
+它新建并核验展示快照，把已验证的选择写入忽略目录`artifacts/defense-data/current-display.json`，不删除开发库或旧快照，也不偷偷切换正在运行的后端。停止自己原来的后端后，在仓库根目录启动展示后端：
+
+```powershell
+$portQueueDisplay = Get-Content -Raw .\artifacts\defense-data\current-display.json | ConvertFrom-Json
+$env:ASPNETCORE_ENVIRONMENT = 'Development'
+$env:DemoAccounts__Enabled = 'true'
+$env:ConnectionStrings__PortQueue = $portQueueDisplay.connectionString
+dotnet run --project src/PortQueue.Api --configuration Release --no-launch-profile --urls http://localhost:5180
+```
+
+前端照常在另一个终端启动，访问5173。切换库后退出再登录，避免旧会话混用。恢复开发库时停止展示后端、关闭设置了连接变量的终端，再用本手册的日常命令打开新终端启动；默认库仍是`PortQueue`。
+
+每次生成的数据由当时的真实时间决定，12月14日生成才会有当天的待办；本周预演不会预造12月14日的实际完成记录。已发生的历史用于近7/30天统计。完整角色故事与案例见[数据与业务故事](data/defense-dataset.md)，数据库工具选择当前展示库后可执行`database/30_defense_walkthrough.sql`只读核对。
