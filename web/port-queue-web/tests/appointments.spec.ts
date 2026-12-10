@@ -36,7 +36,10 @@ test('总览只读汇总与预约清单分别展示真实数据', async ({ page,
   expect(errors).toEqual([])
 })
 
-test('搜索分页与状态查询保留提交边界', async ({ page }) => {
+test('搜索分页与状态查询保留提交边界', async ({ page,request }) => {
+  const pending=await (await request.get('/api/appointments?status=PENDING&pageSize=2')).json()
+  expect(pending.items.length).toBeGreaterThan(0)
+  const appointmentNo=pending.items[0].appointmentNo
   await openList(page)
   await page.getByLabel('每页条数').selectOption('2')
   await expect(page.locator('.view-pane:visible tbody tr')).toHaveCount(2)
@@ -47,11 +50,11 @@ test('搜索分页与状态查询保留提交边界', async ({ page }) => {
   await expect(page.locator('.view-pane:visible tbody')).not.toHaveText(first)
   await page.getByRole('button', { name: '待审核', exact: true }).click()
   await expect(page.locator('.page-number')).toHaveText('1')
-  await expect(page.locator('.view-pane:visible tbody .status-text')).toHaveText(['待审核', '待审核'])
-  await page.getByLabel('预约关键词', { exact: true }).fill('PQ202611-1002')
+  await expect(page.locator('.view-pane:visible tbody .status-text')).toHaveText(pending.items.map(()=> '待审核'))
+  await page.getByLabel('预约关键词', { exact: true }).fill(appointmentNo)
   await page.getByRole('button', { name: '查询', exact: true }).click()
   await expect(page.locator('.view-pane:visible tbody tr')).toHaveCount(1)
-  await expect(page.locator('#appointment-detail')).toContainText('PQ202611-1002')
+  await expect(page.locator('#appointment-detail')).toContainText(appointmentNo)
   await page.getByRole('button', { name: '总览', exact: true }).click()
   await expect(page.locator('.metric strong').first()).toHaveText(String(baseline.pendingAppointments))
 })
@@ -161,7 +164,7 @@ test('切换保留筛选和选择，外框一致且不会重复请求', async ({
   await openList(page)
   await page.getByRole('button', { name: '待审核', exact: true }).click()
   await expect(page.locator('.view-pane:visible tbody tr')).toHaveCount(Math.min(20, baseline.pendingAppointments))
-  await page.locator('.view-pane:visible tbody .vessel-row').nth(1).click()
+  await page.locator('.view-pane:visible tbody .vessel-row').first().click()
   const detail = await page.locator('#appointment-detail').innerText()
   const shell = await page.locator('.port-workspace').boundingBox()
   const sidebar = await page.locator('.sidebar').boundingBox()
@@ -227,19 +230,20 @@ test('输入法不提前查询，候选错误重试及窄屏浮层可用', async
   const box = await page.locator('.search-popover').boundingBox()
   expect(box!.x + box!.width).toBeLessThanOrEqual(390)
   await page.route(url => endpoint(url) && url.searchParams.get('pageSize') === '6', route => route.fulfill({ status: 503, body: '{}' }))
-  await input.fill('东泽')
+  await input.fill('海岚')
   await expect(page.locator('.search-message[role=alert]')).toBeVisible()
   await page.unrouteAll()
   await page.getByRole('button', { name: '重试', exact: true }).click()
-  await expect(page.getByRole('option').first()).toContainText('东泽')
+  await expect(page.getByRole('option').first()).toContainText('海岚')
   await page.setViewportSize({ width: 320, height: 740 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
 })
 
 test('连续提交关键词与状态使用最新请求条件', async ({ page, request }) => {
   await openList(page)
-  const pending = await (await request.get('/api/appointments?keyword=海岚&status=PENDING')).json()
-  const approved = await (await request.get('/api/appointments?keyword=新澜&status=APPROVED')).json()
+  const pending = await (await request.get('/api/appointments?status=PENDING')).json()
+  const pendingName=pending.items[0].shipName
+  const approved = await (await request.get('/api/appointments?keyword=海岚新&status=APPROVED')).json()
   expect(pending.totalCount).toBeGreaterThan(0)
   expect(approved.totalCount).toBeGreaterThan(0)
   let release: (() => void) | undefined
@@ -249,19 +253,19 @@ test('连续提交关键词与状态使用最新请求条件', async ({ page, re
   let delayStatus = ''
   await page.route(endpoint, async route => {
     const params = new URL(route.request().url()).searchParams
-    if (params.get('pageSize') === '20' && params.get('keyword') === '海岚' && (params.get('status') ?? '') === delayStatus) {
+    if (params.get('pageSize') === '20' && params.get('keyword') === pendingName && (params.get('status') ?? '') === delayStatus) {
       const response = await route.fetch()
       intercept?.(); await held
       await route.fulfill({ response }).catch(() => { /* 后一次操作已取消旧请求。 */ })
     } else await route.continue()
   })
   const input = page.getByRole('combobox', { name: '预约关键词' })
-  await input.fill('海岚')
+  await input.fill(pendingName)
   await page.getByRole('button', { name: '查询', exact: true }).click()
   await started
   await page.getByRole('button', { name: '待审核', exact: true }).click()
   await expect(page.locator('.view-pane:visible tbody .status-text')).toHaveText(Array(pending.totalCount).fill('待审核'))
-  await expect(page.locator('#appointment-detail')).toContainText('海岚')
+  await expect(page.locator('#appointment-detail')).toContainText(pendingName)
   release?.()
 
   // 反向次序：状态请求未完成时提交新关键词，也必须继承已提交的新状态。
@@ -270,10 +274,10 @@ test('连续提交关键词与状态使用最新请求条件', async ({ page, re
   started = new Promise<void>(resolve => { intercept = resolve })
   await page.getByRole('button', { name: '已批准', exact: true }).click()
   await started
-  await input.fill('新澜')
+  await input.fill('海岚新')
   await page.getByRole('button', { name: '查询', exact: true }).click()
   await expect(page.locator('.view-pane:visible tbody .status-text')).toHaveText(Array(approved.totalCount).fill('已批准'))
-  await expect(page.locator('#appointment-detail')).toContainText('新澜')
+  await expect(page.locator('#appointment-detail')).toContainText('海岚新')
   release?.()
 })
 

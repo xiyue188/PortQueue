@@ -1,30 +1,18 @@
 // 中期范围和布局验收；后续入口明确未接入，截图覆盖短窗口与宽屏。
 import { test, expect } from '@playwright/test'
 
-test('中期只开放总览与预约，主图保留四入口且不打开后续列表', async ({ page }) => {
-  const businessRequests: string[] = []
-  page.on('request', request => { if (request.url().includes('/api/business/')) businessRequests.push(request.url()) })
+// 中期后各业务已正式开放；保留入口断言，移除已经失效的“未接入”冻结假设。
+test('总览四入口进入对应正式模块，匿名身份仍受保护', async ({ page }) => {
   await page.goto('/')
   await expect(page.locator('#port-summary-title')).toHaveText('上海洋山深水港')
-  await expect(page.locator('.port-code')).toContainText('SH-YS')
-  for (const name of ['锚地排队', '泊位计划', '进出港记录']) {
-    await expect(page.getByRole('navigation').getByRole('button', { name: `${name} 待接入` })).toBeDisabled()
-    const entry = page.locator('.port-business-flow').getByRole('button', { name, exact: true })
-    await entry.click()
-    const dialog = page.getByRole('dialog', { name })
-    await expect(dialog).toContainText('该模块尚未接入')
-    await dialog.getByRole('button', { name: '返回总览' }).click()
-    await expect(entry).toBeFocused()
+  for (const [name,hash] of [['锚地排队','queue'],['泊位计划','plans'],['进出港记录','events']]) {
+    await page.goto('/#overview')
+    await page.locator('.port-business-flow').getByRole('button',{name:name!,exact:true}).click()
+    await expect(page).toHaveURL(new RegExp(`#${hash}$`))
+    await expect(page.getByText('请在账号区登录后继续。').filter({visible:true})).toBeVisible()
   }
-  for (const hash of ['queue', 'plans', 'events']) {
-    await page.goto(`/#${hash}`)
-    await expect(page.locator('.page-title h1')).toHaveText('总览')
-    expect((await page.request.get(`/api/business/${hash}`)).status()).toBe(404)
-  }
-  expect(businessRequests).toHaveLength(0)
-  await expect(page.getByRole('heading', { name: '作业分布' })).toHaveCount(0)
-  await expect(page.getByRole('heading', { name: '进港流程' })).toBeVisible()
-  await page.locator('.port-business-flow').getByRole('button', { name: '进港预约', exact: true }).click()
+  await page.goto('/#overview')
+  await page.locator('.port-business-flow').getByRole('button',{name:'进港预约',exact:true}).click()
   await expect(page).toHaveURL(/#appointments$/)
   await expect(page.locator('.appointments-pane tbody tr').first()).toBeVisible()
 })

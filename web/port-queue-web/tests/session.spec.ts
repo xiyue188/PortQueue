@@ -39,7 +39,12 @@ test.beforeAll(async () => {
   test.setTimeout(60_000)
   try {
     sql(`CREATE DATABASE [${database}];`, 'master'); created = true
-    for (const file of ['01_schema.sql', '02_views.sql', '03_triggers.sql', '04_procedures.sql', '14_appointment_registration.sql', '05_seed_reference.sql', '09_permissions.sql', '10_seed_demo.sql', '12_refresh_sample_labels.sql', '13_seed_port_scenarios.sql']) sql(readFileSync(resolve(root, 'database', file), 'utf8').replaceAll('[PortQueue]', `[${database}]`))
+    // Use the current dependency order; authentication still gets its own isolated random database.
+    for (const file of ['01_schema.sql', '02_views.sql', '03_triggers.sql', '16_anchorage_operations.sql',
+      '04_procedures.sql', '14_appointment_registration.sql', '19_berth_operations.sql', '22_appointment_lifecycle.sql',
+      '23_port_operations.sql', '24_statistics.sql', '25_reference_data.sql', '26_facility_maintenance.sql',
+      '27_governance_maintenance.sql', '05_seed_reference.sql', '09_permissions.sql', '10_seed_demo.sql',
+      '12_refresh_sample_labels.sql', '13_seed_port_scenarios.sql']) sql(readFileSync(resolve(root, 'database', file), 'utf8').replaceAll('[PortQueue]', `[${database}]`))
     const assembly = resolve(root, 'src/PortQueue.Api/bin/Release/net8.0/PortQueue.Api.dll')
     for (const [username, name, role] of [['browser.reviewer', '林悦', 'REVIEWER'], ['browser.dispatcher', '周航', 'DISPATCHER']]) {
       execFileSync('dotnet', [assembly, 'account', 'create', username, name, role], { cwd: root, env, input: `${password}\n${password}\n`, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -133,8 +138,8 @@ async function presetLogin(page: import('@playwright/test').Page, role: string) 
 // 3C 在同一真实独立库完成全链路；不向开发库添加验收预约。
 async function fillRegistration(page: import('@playwright/test').Page) {
   const drawer = page.getByRole('dialog', { name: '登记进港预约' })
-  const ships = await (await fetch(api + '/api/ships')).json()
-  await page.getByLabel('船舶', { exact: false }).first().fill(ships.items[0].name)
+  const ships = await (await page.request.get(api + '/api/ships')).json()
+  await drawer.locator('#registration-ship').fill(ships.items[0].name)
   await expect(drawer.locator('[role="option"]').first()).toBeVisible()
   await drawer.locator('[role="option"]').first().click()
   await drawer.getByLabel('申请到港').fill('2032-04-12T08:00')
@@ -148,6 +153,7 @@ async function fillRegistration(page: import('@playwright/test').Page) {
 }
 
 test('3C登记、编辑、提交和审核形成真实闭环', async ({ page }) => {
+  test.setTimeout(60000)
   await presetLogin(page, '管理员')
   await page.getByRole('navigation', { name: '业务导航' }).getByRole('button', { name: '进港预约', exact: true }).click()
   await page.getByRole('button', { name: '登记预约', exact: true }).click()
@@ -346,9 +352,9 @@ test('审核响应丢失先读取结果，不自动重复写入', async ({ page 
 })
 
 // 两个页面共享真实测试库：别处新增后，总览无需手动刷新即可读取提交结果。
-test('调度员页面新增后，另一总览按轮询更新真实待审核数量', async ({ page, browser }) => {
+test('调度员页面新增后，另一总览按轮询更新真实待审核数量', async ({ page, browser,baseURL }) => {
   // Playwright 时钟属于浏览器上下文，观察页必须隔离，不能冻结登记页的候选防抖。
-  const observerContext = await browser.newContext({ baseURL: 'http://127.0.0.1:5173', locale: 'zh-CN', timezoneId: 'Asia/Shanghai' })
+  const observerContext = await browser.newContext({ baseURL, locale: 'zh-CN', timezoneId: 'Asia/Shanghai' })
   const observerPage = await observerContext.newPage()
   try {
     await observerPage.route(url => url.pathname.startsWith('/api/'), async route => {

@@ -5,7 +5,7 @@ import { mkdirSync } from 'node:fs'
 const evidence = '../../artifacts/stage4'
 test('匿名锚地入口明确要求登录',async({page}) => {
   await page.goto('/#queue')
-  await expect(page.getByText('请在账号区登录后继续。')).toBeVisible()
+  await expect(page.getByRole('region',{name:'锚地工作区'}).getByText('请在账号区登录后继续。')).toBeVisible()
 })
 test('完整真实队列、搜索选择与到访返回',async({page}) => {
   await login(page)

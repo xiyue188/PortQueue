@@ -143,7 +143,9 @@ test('完整入口与候选保留清单范围，筛选和分页仍能查看其�
   await expect(page.locator('.appointments-pane .pagination')).toContainText(`共 ${approvedCount} 条预约`)
 })
 
-test('独立详情失败可以恢复且不会清空清单，迟到详情不能覆盖新选择', async ({ page }) => {
+test('独立详情失败可以恢复且不会清空清单，迟到详情不能覆盖新选择', async ({ page,request }) => {
+  const overview=await(await request.get('/api/overview')).json()
+  const eventDetail=await(await request.get(`/api/appointments/${overview.recentEvents[0].appointmentId}`)).json()
   const detailEndpoint = (url: URL) => /^\/api\/appointments\/\d+$/.test(url.pathname)
   await page.goto('/')
   await page.route(detailEndpoint, route => route.fulfill({ status: 503, body: '{}' }))
@@ -152,7 +154,7 @@ test('独立详情失败可以恢复且不会清空清单，迟到详情不能�
   await expect(page.locator('.appointments-pane tbody tr')).toHaveCount(20)
   await page.unroute(detailEndpoint)
   await page.getByRole('button', { name: '重试详情' }).click()
-  await expect(page.locator('#appointment-detail')).toContainText('PQ202611-1045')
+  await expect(page.locator('#appointment-detail')).toContainText(eventDetail.appointmentNo)
   await page.getByRole('button', { name: '总览', exact: true }).click()
   let release: (() => void) | undefined
   let intercepted: (() => void) | undefined
@@ -178,7 +180,6 @@ test('清单失败后独立选择仍显示成功详情，保留清单错误与�
   await page.route(listEndpoint, route => route.fulfill({ status: 503, body: '{}' }))
   await page.goto('/#appointments')
   await expect(page.locator('.appointments-pane .records-panel [role=alert]')).toBeVisible()
-  await page.unroute(listEndpoint)
   const input = page.getByRole('combobox', { name: '预约关键词' })
   await input.click()
   const candidate = page.getByRole('listbox', { name: '预约候选' }).getByRole('option').first()
@@ -194,6 +195,7 @@ test('清单失败后独立选择仍显示成功详情，保留清单错误与�
   await expect(page.locator('#appointment-detail')).toContainText(eventNo)
   await expect(page.locator('.appointments-pane .records-panel [role=alert]')).toBeVisible()
   await page.screenshot({ path: '../../.impeccable/review/detail-after-list-error.png', fullPage: true })
+  await page.unroute(listEndpoint)
   await page.getByRole('button', { name: '重新查询', exact: true }).click()
   await expect(page.locator('.appointments-pane tbody tr')).toHaveCount(20)
 })

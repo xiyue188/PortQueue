@@ -1,0 +1,122 @@
+// 最终真实链路：同一次到访由三种角色接力；只在配置核验过的独立QA库运行。
+import {test,expect,type Page,type BrowserContext} from '@playwright/test'
+import {readFileSync,mkdirSync,writeFileSync} from 'node:fs'
+import {resolve} from 'node:path'
+test.skip(!process.env.PORTQUEUE_UI_WRITES,'仅独立QA快照允许完整办理写入。')
+const evidence=resolve('../../artifacts/final-acceptance')
+const local=(n=Date.now())=>new Date(n+8*3600000).toISOString().slice(0,19)
+const nav=(p:Page,name:string)=>p.getByRole('navigation',{name:'业务导航'}).getByRole('button',{name,exact:true})
+async function read(p:Page,url:string){const r=await p.request.get(url);expect(r.ok(),await r.text()).toBeTruthy();return r.json()}
+async function login(c:BrowserContext,role:string){
+ const p=await c.newPage();await p.goto('/');await p.getByRole('button',{name:'登录',exact:true}).click()
+ const d=p.getByRole('dialog',{name:'登录 PortQueue'});await d.getByRole('button',{name:new RegExp(role)}).click()
+ await d.getByRole('button',{name:'登录',exact:true}).click();await expect(d).not.toBeVisible();return p
+}
+async function findAppointment(p:Page,no:string){
+ await nav(p,'进港预约').click();const input=p.getByRole('combobox',{name:'预约关键词'})
+ await input.fill(no);await input.press('Escape');await p.getByRole('search',{name:'预约查询'}).getByRole('button',{name:'查询',exact:true}).click()
+ await expect(p.locator('.appointments-pane tbody tr')).toHaveCount(1)
+ await p.locator('.appointments-pane tbody tr').click();await expect(p.locator('#appointment-detail')).toContainText(no)
+}
+async function approve(p:Page,no:string){
+ await findAppointment(p,no);await p.getByRole('button',{name:'批准预约',exact:true}).click()
+ const d=p.getByRole('dialog',{name:'批准预约'});await d.getByLabel('审核意见',{exact:false}).fill('船舶与申请资料已核对')
+ await d.getByRole('button',{name:'确认批准',exact:true}).click();await expect(d).not.toBeVisible()
+ await expect(p.locator('.save-feedback')).toContainText('已批准')
+}
+async function findOperation(p:Page,call:string){
+ await nav(p,'进出港记录').click();await p.getByRole('searchbox',{name:'查找作业到访'}).fill(call)
+ await p.locator('.op-search').getByRole('button',{name:'查询',exact:true}).click()
+ await expect(p.locator('.op-task')).toHaveCount(1);await p.locator('.op-task').click()
+ await expect(p.locator('.op-selected')).toContainText(call)
+}
+async function fact(p:Page,name:string){
+ // SQL facts have second precision; wait for real time, never manufacture a future unberthing.
+ if(name==='离泊')await p.waitForTimeout(1100)
+ await p.locator('#op-time').fill(local());await p.locator('#op-reason').fill('依据本次功能验收的现场登记顺序')
+ await p.getByRole('button',{name:`核对${name}时间`,exact:true}).click()
+ const d=p.locator('.op-dialog[open]');await d.getByRole('button',{name:`确认${name}`,exact:true}).click()
+ await expect(d).not.toBeVisible();await expect(p.locator('.op-selected')).toHaveAttribute('aria-busy','false')
+}
+async function arrange(p:Page,id:string,no:string,berth:string){
+ await findAppointment(p,no);await p.getByRole('button',{name:'查看泊位安排',exact:true}).filter({visible:true}).click()
+ await expect(p.locator('.bp-detail .bp-call')).toBeVisible();await p.getByRole('button',{name:'编制计划',exact:true}).click()
+ const d=p.locator('.bp-operation[open]');await d.getByRole('combobox',{name:'泊位',exact:true}).selectOption(berth)
+ await d.getByLabel('计划靠泊（北京时间）',{exact:true}).fill(local(Date.now()+20*60000).slice(0,16))
+ await d.getByLabel('计划离泊（北京时间）',{exact:true}).fill(local(Date.now()+80*60000).slice(0,16))
+ await d.getByLabel('编制说明',{exact:true}).fill('核对空闲资源后编制本次安排')
+ await d.getByRole('button',{name:'保存草稿',exact:true}).click();await expect(d).not.toBeVisible()
+ await p.getByRole('button',{name:'确认安排',exact:true}).click();await d.getByRole('button',{name:'确认生效',exact:true}).click()
+ await expect(d).not.toBeVisible();expect((await read(p,`/api/berths/visits/${id}`)).planStatusCode).toBe('CONFIRMED')
+}
+test('同访完整锚泊及直进：登记审批→调序排期→进港靠离泊→统计与角色追溯',async({browser})=>{
+ test.setTimeout(180000);mkdirSync(evidence,{recursive:true})
+ const qa=JSON.parse(readFileSync(process.env.PORTQUEUE_QA_RUNTIME!,'utf8').replace(/^\uFEFF/,''))
+ const manifest=JSON.parse(readFileSync(qa.manifest,'utf8').replace(/^\uFEFF/,''))
+ const contexts=await Promise.all([0,1,2].map(()=>browser.newContext({baseURL:`http://127.0.0.1:${qa.webPort}`,viewport:{width:1440,height:900},timezoneId:'Asia/Shanghai'})))
+ const errors:string[]=[];contexts.forEach(c=>c.on('page',p=>p.on('pageerror',e=>errors.push(e.message))))
+ try{
+  const dispatcher=await login(contexts[0]!, '调度员'),reviewer=await login(contexts[1]!, '审核员'),recorder=await login(contexts[2]!, '记录员')
+  const main=manifest.stories.find((s:{storyKey:string})=>s.storyKey==='REGISTRATION')
+  const before=await read(dispatcher,`/api/appointments/${main.appointmentId}`);expect(before.appointmentStatusCode).toBe('DRAFT')
+  await findAppointment(dispatcher,before.appointmentNo);await dispatcher.getByRole('button',{name:'编辑草稿',exact:true}).click()
+  const edit=dispatcher.getByRole('dialog',{name:'编辑预约草稿'});await edit.getByLabel('申请到港').fill(local(Date.now()+10*60000))
+  await edit.getByLabel('申请离港').fill(local(Date.now()+4*3600000));await edit.getByLabel('预计作业时长').fill('1')
+  await edit.getByRole('button',{name:'沿用申请时间'}).click();await edit.getByRole('button',{name:'保存草稿',exact:true}).click()
+  await expect(edit).not.toBeVisible();await dispatcher.getByRole('button',{name:'提交审核',exact:true}).click()
+  await dispatcher.getByRole('dialog',{name:'提交审核'}).getByRole('button',{name:'确认提交',exact:true}).click()
+  await approve(reviewer,before.appointmentNo)
+  await nav(recorder,'锚地排队').click();await expect(recorder.locator('.aq-tabs button').first()).toBeVisible()
+  const area=(await read(recorder,'/api/anchorages')).items[0];await recorder.locator('.aq-tabs button').filter({hasText:area.name}).click()
+  await recorder.getByRole('button',{name:'登记入锚',exact:true}).click();const entry=recorder.locator('.aq-operation[open]')
+  await entry.locator('#aq-candidate-search').fill(before.appointmentNo)
+  await expect(entry.locator('.aq-candidate input')).toHaveCount(1);await entry.locator('.aq-candidate input').check()
+  await entry.locator('#aq-operation-time').fill(local());await entry.getByRole('button',{name:'确认保存',exact:true}).click();await expect(entry).not.toBeVisible()
+  const queue=(await read(recorder,`/api/anchorages/${area.anchorageId}/queue`));const stay=queue.items.find((x:{appointmentId:string})=>x.appointmentId===main.appointmentId);expect(stay).toBeTruthy()
+  await nav(dispatcher,'锚地排队').click();await dispatcher.locator('.aq-tabs button').filter({hasText:area.name}).click()
+  await dispatcher.getByRole('button',{name:new RegExp(`^${before.shipName}，第`)}).click()
+  await dispatcher.getByRole('button',{name:'移至第几位',exact:true}).click();const reorder=dispatcher.getByRole('dialog',{name:'调整候泊顺位'})
+  await reorder.locator('#aq-new-position').fill('2');await reorder.getByLabel('调整原因',{exact:true}).fill('引航衔接调整')
+  await reorder.getByRole('button',{name:'确认调序',exact:true}).click();await expect(reorder).not.toBeVisible()
+  expect((await read(dispatcher,`/api/anchorages/${area.anchorageId}/queue`)).items[1].appointmentId).toBe(main.appointmentId)
+  const resource=(await read(recorder,'/api/operations/resources')).find((r:{appointmentId:string|null})=>r.appointmentId===null);expect(resource).toBeTruthy()
+  await arrange(dispatcher,main.appointmentId,before.appointmentNo,resource.berthId)
+  await recorder.getByRole('button',{name:'刷新',exact:true}).click();await expect(recorder.locator('.anchorage-workspace')).toHaveAttribute('aria-busy','false')
+  await recorder.getByRole('button',{name:'登记离锚',exact:true}).click();await entry.locator('#aq-operation-time').fill(local())
+  await entry.getByRole('button',{name:'确认保存',exact:true}).click();await expect(entry).not.toBeVisible()
+  await findOperation(recorder,before.callNo);await fact(recorder,'进港');await fact(recorder,'靠泊')
+  const berthed=await read(recorder,`/api/operations/visits/${main.appointmentId}`);expect(berthed.visit.taskCode).toBe('UNBERTHING')
+  await recorder.screenshot({path:resolve(evidence,'main-berthed.png')});await fact(recorder,'离泊')
+  const completed=await read(recorder,`/api/operations/visits/${main.appointmentId}`);expect(completed.visit.taskCode).toBe('COMPLETED')
+  expect(completed.visit.appointmentStatusCode).toBe('COMPLETED');expect(completed.events.map((e:{eventTypeCode:string})=>e.eventTypeCode).sort()).toEqual(['ANCHORAGE_ENTER','ANCHORAGE_LEAVE','BERTHING','PORT_ENTER','UNBERTHING'])
+  expect(completed.timeline.find((n:{kind:string})=>n.kind==='SUBMITTED').actorName).toBe('周航')
+  expect(completed.timeline.find((n:{kind:string})=>n.kind==='REVIEWED').actorName).toBe('林悦')
+  await recorder.getByRole('button',{name:'完整时间线',exact:false}).click();await expect(recorder.locator('.op-full-timeline')).toContainText('离泊')
+  await recorder.screenshot({path:resolve(evidence,'main-complete-timeline.png')});await recorder.getByRole('button',{name:'关闭完整时间线'}).click()
+  const day=local().slice(0,10),report=await read(recorder,`/api/statistics?from=${day}&to=${day}`)
+  const sample=report.completedVisits.find((s:{appointmentId:string})=>s.appointmentId===main.appointmentId);expect(sample).toBeTruthy()
+  const exported=await recorder.request.get(`/api/statistics/export?${new URLSearchParams({from:day,to:day,asOf:report.asOf,snapshot:report.snapshot,kind:'visit',drill:'',value:''})}`)
+  expect(exported.ok(),await exported.text()).toBeTruthy();expect(await exported.text()).toContain(before.callNo)
+  await nav(recorder,'查询统计').click();await expect(recorder.locator('.stats-summary')).toHaveAttribute('aria-busy','false')
+  await recorder.getByLabel('筛选统计船舶').selectOption(before.shipId);await recorder.locator('.stats-query').getByRole('button',{name:'查询',exact:true}).click()
+  await expect(recorder.locator('.stats-summary')).toHaveAttribute('aria-busy','false')
+  await expect(recorder.locator('.statistics-workspace')).toContainText(before.shipName)
+  await recorder.screenshot({path:resolve(evidence,'main-statistics.png')})
+  // 另一条到访复用同一船，真实登记新申请，直进流程不制造不存在的锚泊事实。
+  await nav(dispatcher,'进港预约').click();await dispatcher.getByRole('button',{name:'登记预约',exact:true}).click()
+  const create=dispatcher.getByRole('dialog',{name:'登记进港预约'});await create.locator('#registration-ship').fill(before.shipName)
+  await create.getByRole('option').filter({hasText:before.shipName}).click()
+  await create.getByLabel('申请到港').fill(local(Date.now()+20*60000));await create.getByLabel('申请离港').fill(local(Date.now()+4*3600000))
+  await create.getByLabel('预计作业时长').fill('1');await create.getByLabel('申报吃水').fill('8');await create.getByRole('button',{name:'沿用申请时间'}).click()
+  const createdResponse=dispatcher.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/appointments')
+  await create.getByRole('button',{name:'提交审核',exact:true}).click();const created=await(await createdResponse).json();await expect(create).not.toBeVisible()
+  const direct=await read(dispatcher,`/api/appointments/${created.appointmentId}`);await approve(reviewer,direct.appointmentNo)
+  await arrange(dispatcher,direct.appointmentId,direct.appointmentNo,resource.berthId)
+  await findOperation(recorder,direct.callNo);await fact(recorder,'进港');await fact(recorder,'靠泊');await fact(recorder,'离泊')
+  const directResult=await read(recorder,`/api/operations/visits/${direct.appointmentId}`);expect(directResult.visit.taskCode).toBe('COMPLETED')
+  expect(directResult.events.map((e:{eventTypeCode:string})=>e.eventTypeCode).sort()).toEqual(['BERTHING','PORT_ENTER','UNBERTHING']);expect(directResult.visit.queueEntryId).toBeNull()
+  expect((await read(recorder,'/api/operations/resources')).find((r:{berthId:string})=>r.berthId===resource.berthId).appointmentId).toBeNull()
+  expect(errors).toEqual([])
+  writeFileSync(resolve(evidence,'journey-result.json'),JSON.stringify({database:qa.database,main:completed,direct:directResult,statistic:sample,errors,pass:true},null,2))
+ }finally{await Promise.all(contexts.map(c=>c.close()))}
+})

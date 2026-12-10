@@ -17,7 +17,7 @@ test('计划时刻提示与数据库业务状态分开',()=>{
 
 test('桌面内嵌时间块、横向缩放和资源一屏展示',async({page})=>{
   const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message))
-  await loginAnchorage(page,'pq.dispatcher');await page.goto('/#plans');await page.getByLabel('排期日期',{exact:true}).fill('2026-11-29');await expect(page.locator('.bp-plan-bar').first()).toBeVisible()
+  await loginAnchorage(page,'pq.dispatcher');await page.goto('/#plans');await page.getByLabel('排期日期',{exact:true}).fill(new Date(Date.now()+8*3600_000).toISOString().slice(0,10));await page.getByRole('button',{name:'48小时',exact:true}).click();await expect(page.locator('.bp-plan-bar').first()).toBeVisible()
   await expect(page.locator('.bp-resource-row')).toHaveCount(3)
   await mkdir('../../artifacts/stage6a-refine',{recursive:true})
   for(const [width,height] of [[1366,768],[1440,900],[1920,1080]]){
@@ -47,7 +47,7 @@ test('桌面内嵌时间块、横向缩放和资源一屏展示',async({page})=>
 
 test('时钟经过窗口仅显示待登记，轮询在办理时暂停',async({page})=>{
   await page.clock.install()
-  await loginAnchorage(page,'pq.dispatcher');await page.goto('/#plans');await page.getByLabel('排期日期',{exact:true}).fill('2026-11-29');await expect(page.locator('.bp-plan-bar').first()).toBeVisible()
+  await loginAnchorage(page,'pq.dispatcher');await page.goto('/#plans');await page.getByLabel('排期日期',{exact:true}).fill(new Date(Date.now()+8*3600_000).toISOString().slice(0,10));await page.getByRole('button',{name:'48小时',exact:true}).click();await expect(page.locator('.bp-plan-bar').first()).toBeVisible()
   const confirmed=page.locator('.bp-plan-bar[data-status="CONFIRMED"]:not(.candidate)').first()
   await expect(confirmed).toBeVisible();await confirmed.scrollIntoViewIfNeeded();await confirmed.locator('.bp-plan-caption').click()
   await expect(page.locator('.bp-state')).toHaveText('已确认')
@@ -70,7 +70,7 @@ test('时钟经过窗口仅显示待登记，轮询在办理时暂停',async({pa
 
 test('重叠安排可全部翻阅，缩放后拖动仍按15分钟吸附且可取消',async({page})=>{
   await page.setViewportSize({width:1366,height:768})
-  await loginAnchorage(page,'pq.dispatcher');await page.goto('/#plans');await page.getByLabel('排期日期',{exact:true}).fill('2026-11-29');await expect(page.locator('.bp-plan-bar').first()).toBeVisible()
+  await loginAnchorage(page,'pq.dispatcher');await page.goto('/#plans');await page.getByLabel('排期日期',{exact:true}).fill(new Date(Date.now()+8*3600_000).toISOString().slice(0,10));await page.getByRole('button',{name:'48小时',exact:true}).click();await expect(page.locator('.bp-plan-bar').first()).toBeVisible()
   await expect(page.locator('.bp-resource-row')).toHaveCount(3)
   // 每个重叠资源从完整清单逐项定位，集合必须与明细一致。
   const ids=new Set<string>()
