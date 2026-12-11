@@ -128,6 +128,14 @@ Playwright 使用本机 Edge，自动启动测试 Vite 或复用已有 5173；�
 
 ## 展示库与开发库切换
 
+如旧版工具已经完成导入、只在最后`ConvertFrom-Json`处因中文乱码失败，先更新工具，再核验并选择那次现有库，不重复创建：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\database\prepare-defense-data.ps1 -VerifyDatabase <那次输出的完整PortQueueDefense库名> -SetDisplay
+```
+
+该路径只读业务事实、重新生成清单，核验失败保留原选择。工具通过编码明确的SQL文件交换结果，不要求用户修改终端代码页。
+
 正式答辩为 **12月14日13:30—14:00**。在13:00左右准备新快照，或平时需要重新从头演练时执行：
 
 ```powershell

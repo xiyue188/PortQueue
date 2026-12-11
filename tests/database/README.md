@@ -33,3 +33,8 @@ powershell -ExecutionPolicy Bypass -File tests/database/check-sql.ps1
 ## 7D资料维护定向验收
 
 `ReferenceDataSqlTests` 使用同一随机独立库夹具部署25/26/27及权限，共13项用例。覆盖公司/船舶完整快照与回执、精度/引用/稳定标识、三只读角色/最小DB权限、真实双连接并发/审计回滚、设施层级/能力/实际在场与历史支持关系、船型范围及账号秘密/密码重置/安全审计版本、最后管理员、空引用详情数组。最终结构基线为21表、3视图、30过程、8触发器、3个内联表值函数。该SQL验收不代表HTTP、浏览器或视觉验收。
+
+## 展示工具的Windows编码回归
+
+运行`powershell -ExecutionPolicy Bypass -File tests/database/check-defense-tool.ps1 -Database <已生成的PortQueueDefense库名>`。它使用真实Windows PowerShell 5.1及可用的PowerShell 7子进程，覆盖解码器/活动控制台936/936、65001/65001、936/65001错配，严格核对中文船名、锚地名及清单；同时验证现有库选择、失败不改原选择。仅在独立`artifacts`目录发布测试清单，数据库不写业务事实，不启动前后端。日志与恢复办法见[编码复核](../../docs/reviews/2026-12-11-defense-tool-encoding.md)。
+

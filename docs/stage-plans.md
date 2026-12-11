@@ -4,6 +4,8 @@
 
 ## 当前完成情况
 
+2026-12-11准备工具修复已完成：真实复现Windows PowerShell缓存936、活动控制台65001时的JSON损坏；SQL输入UTF-8/文件输出UTF-16固定，核验后才发布清单。5.1/7六组编码、失败不切换、完整新建通过；只读恢复用户已有`PortQueueDefense_20261211_145825_a8a1fcac`，开发库及该库21表/审计哈希未变。见[本批复核](reviews/2026-12-11-defense-tool-encoding.md)。前后端继续由用户启动。
+
 | 阶段 | 主线已交付 | 证据入口 |
 |---|---|---|
 | 0—1 运行与数据库基线 | VS Code、SQL Server、21个基本关系、3个业务视图、事务过程、约束、最小权限和恢复脚本 | [阶段1设计](stages/stage-1-database.md)、[阶段1 review](reviews/2026-11-02-stage1-database-review.md) |
