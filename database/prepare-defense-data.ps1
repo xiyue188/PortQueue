@@ -1,6 +1,6 @@
 # Creates an independent, dated rehearsal snapshot. Never drops, resets or reuses a database.
 # Windows PowerShell 5.1 compatible; all SQL sources remain authoritative in database/.
-# -VerifyDatabase only reads the selected snapshot and refreshes its manifest.
+# -VerifyDatabase reads existing facts; -SetDisplay selects only after successful verification.
 [CmdletBinding(DefaultParameterSetName = 'Create')]
 param(
     [string]$Server = '(localdb)\PortQueueDev',
@@ -12,7 +12,6 @@ param(
     [Parameter(ParameterSetName = 'Create')]
     [ValidatePattern('^(?:[01][0-9]|2[0-3]):[0-5][0-9]$')]
     [string]$DefenseEndTime = '14:00',
-    [Parameter(ParameterSetName = 'Create')]
     [switch]$SetDisplay,
     [Parameter(ParameterSetName = 'Create')]
     [string]$ApiDll,
@@ -37,11 +36,16 @@ function Find-Tool([string]$name, [string]$fallback) {
 }
 $sqlCmd = Find-Tool 'sqlcmd' 'C:\Program Files\Microsoft SQL Server\Client SDK\ODBC\170\Tools\Binn\SQLCMD.EXE'
 function Invoke-SqlText([string]$sql, [string]$database, [string]$label) {
-    # Write UTF-8 BOM for old sqlcmd; fail on the first SQL error, preserving the log.
+    # UTF-8 input and UTF-16 output are an explicit file contract. Windows PowerShell 5.1
+    # may cache CP936 while another native tool changes the console to CP65001; its pipe
+    # decoder then corrupts Chinese and even JSON quotes. Never parse native pipe output.
     $inputFile = Join-Path $snapshotDirectory "$label.sql"
+    $outputFile = Join-Path $snapshotDirectory "$label.sqlcmd.log"
     [IO.File]::WriteAllText($inputFile, $sql, [Text.UTF8Encoding]::new($true))
-    $output = (& $sqlCmd -S $Server -E -C -b -I -l 8 -t 180 -d $database -f 65001 -y 0 -w 65535 -i $inputFile 2>&1 | Out-String)
+    $diagnostic = (& $sqlCmd -S $Server -E -C -b -I -l 8 -t 180 -d $database -f i:65001 -u -y 0 -w 65535 -i $inputFile -o $outputFile 2>&1 | Out-String)
     $exitCode = $LASTEXITCODE
+    $output = if (Test-Path -LiteralPath $outputFile) { [IO.File]::ReadAllText($outputFile, [Text.Encoding]::Unicode) } else { '' }
+    if ($diagnostic) { $output += $diagnostic }
     [IO.File]::WriteAllText((Join-Path $snapshotDirectory "$label.log"), $output, [Text.UTF8Encoding]::new($false))
     if ($exitCode -ne 0) { throw "$label failed. No database was removed. See $snapshotDirectory/$label.log`n$output" }
     return $output
