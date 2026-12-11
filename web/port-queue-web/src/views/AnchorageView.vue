@@ -22,6 +22,7 @@ const role = computed(() => props.accountSession.session.value?.user?.roleCode ?
 const canRecord = computed(() => ['ADMIN','DISPATCHER','RECORDER'].includes(role.value))
 const canArrange = computed(() => ['ADMIN','DISPATCHER'].includes(role.value))
 const isPresent = computed(() => !!detail.value?.enteredAt && !detail.value.leftAt)
+const needsPlan = computed(() => isPresent.value && detail.value?.appointmentStatusCode==='APPROVED' && !detail.value.confirmedRevisionId)
 const canReorderSelected = computed(() => canArrange.value && (queue.value?.items.length ?? 0) > 1
   && !!queue.value?.items.some(ship => ship.queueEntryId === detail.value?.queueEntryId))
 const matching = computed(() => queue.value?.items.filter(s => `${s.shipName} ${s.callNo} ${s.appointmentNo}`.toLowerCase().includes(query.value.trim().toLowerCase())) ?? [])
@@ -116,11 +117,13 @@ defineExpose({ refresh, locateAppointment, invalidate, readLoading: computed(() 
             <div class="aq-scene" :style="{ backgroundImage: `url(${scene})` }"></div>
             <div class="aq-detail-body"><div class="aq-identity"><h2>{{ detail.shipName }}</h2><span class="aq-state" :class="{assigned:detail.statusCode === 'ASSIGNED'}">{{ statusName(detail.statusCode, detail.appointmentStatusCode) }}</span></div><span class="aq-call">{{ detail.callNo }}</span>
               <dl class="aq-facts"><div><dt>实际入锚</dt><dd>{{ formatDate(detail.enteredAt) }}</dd></div><div><dt>{{ detail.leftAt ? '本段停留' : '已等待' }}</dt><dd>{{ waiting(detail.enteredAt,detail.leftAt) }}</dd></div>
-                <div><dt><button v-if="canArrange && isPresent && detail.statusCode !== 'CANCELLED' && area" class="aq-field-action" @click="operation?.open('estimate',area,detail)">人工预计靠泊 <PortIcon name="edit" :size="13"/></button><span v-else>人工预计靠泊</span></dt><dd>{{ formatDate(detail.manualEstimatedBerthingAt) }}</dd></div><div><dt>计划靠泊</dt><dd>{{ formatDate(detail.confirmedBerthingAt) }}</dd></div>
+                <div><dt>计划靠泊</dt><dd>{{ detail.confirmedBerthingAt?formatDate(detail.confirmedBerthingAt):'尚未安排' }}</dd></div><div v-if="detail.berthName"><dt>安排泊位</dt><dd>{{ detail.berthName }}</dd></div>
               </dl>
+              <details v-if="detail.manualEstimatedBerthingAt || (canArrange && isPresent && detail.statusCode!=='CANCELLED')" class="aq-legacy"><summary>临时靠泊估计</summary><p>{{ formatDate(detail.manualEstimatedBerthingAt) }}<button v-if="canArrange && isPresent && detail.statusCode!=='CANCELLED' && area" class="aq-field-action" @click="operation?.open('estimate',area,detail)">修改预计 <PortIcon name="edit" :size="13"/></button></p></details>
               <details v-if="detail.legacyEstimatedBerthingAt" class="aq-legacy"><summary>历史预计</summary><p>{{ formatDate(detail.legacyEstimatedBerthingAt) }} · 来源待核</p></details>
-              <div v-if="(canRecord && isPresent) || canReorderSelected" class="aq-actions">
-                <button v-if="canRecord && isPresent && area" class="button button-primary" @click="operation?.open('leave',area,detail)"><PortIcon name="anchor" :size="18"/>登记离锚</button>
+              <div v-if="(canRecord && isPresent) || canReorderSelected" class="aq-actions" :class="{'aq-plan-next':needsPlan}">
+                <button v-if="needsPlan" class="button button-primary" @click="emit('berth',detail.appointmentId)">{{ canArrange?'安排泊位':'查看待安排到访' }} <PortIcon name="berth" :size="18"/></button>
+                <button v-if="canRecord && isPresent && area" class="button" :class="{'button-primary':!needsPlan}" @click="operation?.open('leave',area,detail)"><PortIcon name="anchor" :size="18"/>登记离锚</button>
                 <button v-if="canReorderSelected" class="button" @click="lane?.openReorder(detail.queueEntryId)"><PortIcon name="grip" :size="18"/>移至第几位</button>
               </div>
             </div>

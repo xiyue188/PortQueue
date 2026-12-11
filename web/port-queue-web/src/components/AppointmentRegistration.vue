@@ -80,6 +80,16 @@ async function open(item?: AppointmentDetail) {
   error.value = ''; uncertain.value = false; pendingRequest = undefined; drawer.value?.showModal()
   await nextTick(); document.getElementById('registration-ship')?.focus()
 }
+async function nextVisit() {
+  const previous=props.item
+  if(!previous||previous.appointmentStatusCode!=='COMPLETED'||!allowed.value||busy.value||parked.value||drawer.value?.open)return
+  // Reuse reference data and declaration values, never old dates, status, request keys or visit IDs.
+  await open()
+  if(!drawer.value?.open)return
+  ship.value={id:previous.shipId,name:previous.shipName,detail:`IMO ${previous.imoNo??''}`,maxDraftM:previous.maxDraftM}
+  fields.declaredDraftM=String(previous.declaredDraftM)
+  fields.estimatedOperationHours=String(previous.estimatedOperationHours)
+}
 async function openLifecycle(kind: 'cancel' | 'change') {
   const item = eligibleItem.value
   if (!item || busy.value || parked.value || !availableImpact.value) return
@@ -311,9 +321,10 @@ async function reconcile() {
 defineExpose({ open })
 </script>
 <template>
-  <div v-if="parked || (allowed && item && (['DRAFT', 'REJECTED'].includes(item.appointmentStatusCode) || availableImpact?.canCancel || availableImpact?.canRequestReapproval || eligibilityError))" class="draft-actions lifecycle-actions">
+  <div v-if="parked || (allowed && item && (['DRAFT', 'REJECTED','COMPLETED'].includes(item.appointmentStatusCode) || availableImpact?.canCancel || availableImpact?.canRequestReapproval || eligibilityError))" class="draft-actions lifecycle-actions">
     <button v-if="parked" class="button button-primary" @click="reopenLifecycle">继续核对 {{ target?.appointmentNo }}</button>
     <template v-else>
+      <button v-if="item?.appointmentStatusCode==='COMPLETED'" class="button button-primary" @click="nextVisit">登记下一次到访 <PortIcon name="arrow" :size="16"/></button>
       <template v-if="item?.appointmentStatusCode === 'DRAFT'">
         <button class="button" @click="open(item)">编辑草稿</button>
         <button class="button button-primary" @click="confirmSubmit">提交审核<PortIcon name="arrow" :size="16" /></button>

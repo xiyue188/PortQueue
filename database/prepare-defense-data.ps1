@@ -61,7 +61,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Verify') {
     foreach ($required in @('00_create_database.sql','01_schema.sql','02_views.sql','03_triggers.sql','16_anchorage_operations.sql',
         '04_procedures.sql','14_appointment_registration.sql','19_berth_operations.sql','22_appointment_lifecycle.sql',
         '23_port_operations.sql','24_statistics.sql','25_reference_data.sql','26_facility_maintenance.sql',
-        '27_governance_maintenance.sql','05_seed_reference.sql','09_permissions.sql','28_defense_scenarios.sql','29_defense_checks.sql')) {
+        '27_governance_maintenance.sql','05_seed_reference.sql','09_permissions.sql','28_defense_scenarios.sql','29_defense_checks.sql','31_rehearsal_reference.sql')) {
         if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot $required))) { throw "Missing source: $required" }
     }
     $dotnet = Find-Tool 'dotnet' 'C:\Program Files\dotnet\dotnet.exe'
@@ -120,6 +120,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Create') {
     $context = "EXEC sys.sp_set_session_context @key=N'defense_as_of', @value=N'$clock';`nEXEC sys.sp_set_session_context @key=N'defense_target_date', @value=N'$target';`nGO`n"
     $context += "EXEC sys.sp_set_session_context @key=N'defense_starts_at', @value=N'$($defenseStart.UtcDateTime.ToString('s'))';`nEXEC sys.sp_set_session_context @key=N'defense_ends_at', @value=N'$($defenseEnd.UtcDateTime.ToString('s'))';`nGO`n"
     [void](Invoke-SqlText ($context + (Read-Source '28_defense_scenarios.sql')) $databaseName '28_scenarios')
+    [void](Invoke-SqlText (Read-Source '31_rehearsal_reference.sql') $databaseName '31_rehearsal_reference')
 }
 $raw = Invoke-SqlText (Read-Source '29_defense_checks.sql') $databaseName '29_checks'
 # sqlcmd emits headers and may split FOR JSON output. JSON itself escapes newlines inside string values.

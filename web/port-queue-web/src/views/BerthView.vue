@@ -19,10 +19,23 @@ const {schedule,visits,detail,selectedId,date,hours,scope,keyword,page,loading,v
 const input = ref(''), composing = ref(false), historyDialog = ref<HTMLDialogElement>(), timeline = ref<InstanceType<typeof BerthTimeline>>()
 const operation = ref<InstanceType<typeof BerthOperation>>(), feedback = ref('')
 const canArrange = computed(()=>['ADMIN','DISPATCHER'].includes(props.accountSession.session.value?.user?.roleCode??''))
+const canRecord = computed(()=>['ADMIN','DISPATCHER','RECORDER'].includes(props.accountSession.session.value?.user?.roleCode??''))
 const editable = computed(()=>!!detail.value && detail.value.appointmentStatusCode==='APPROVED' && !['COMPLETED','CANCELLED'].includes(detail.value.planStatusCode??''))
 let historyTrigger: HTMLElement | null = null
 const identity = computed(() => { const user = props.accountSession.session.value?.user; return user ? `${user.userId}:${user.roleCode}` : '' })
 const current = computed(() => detail.value?.versions.find(v => v.isCurrent))
+// Plan bars retain planned durations. The handoff below follows recorded facts, never the clock.
+const nextStep = computed(() => {
+  const d=detail.value;if(!d)return null
+  const has=(code:string)=>d.events.some(e=>e.eventTypeCode===code)
+  if(has('UNBERTHING'))return {label:'查看完成记录',target:'operations' as const,note:'实际离泊已登记，本次到访已完成。'}
+  if(has('BERTHING'))return {label:canRecord.value?'登记离泊':'查看在泊记录',target:'operations' as const,note:'船舶仍实际在泊；登记离泊后释放泊位。'}
+  if(d.appointmentStatusCode!=='APPROVED'||!current.value?.confirmedAt||d.planStatusCode!=='CONFIRMED'
+    ||(d.reviewedAt&&Date.parse(current.value.confirmedAt)<Date.parse(d.reviewedAt)))return null
+  if(d.enteredAt&&!d.leftAt)return {label:canRecord.value?'登记离锚':'查看锚地记录',target:'anchorage' as const,note:'泊位已安排；实际离锚后继续登记进港。'}
+  if(!has('PORT_ENTER'))return {label:canRecord.value?'登记进港':'查看进港记录',target:'operations' as const,note:'泊位已安排，按现场进港报告登记。'}
+  return {label:canRecord.value?'登记靠泊':'查看靠泊记录',target:'operations' as const,note:'实际靠泊后才开始占用泊位。'}
+})
 const now = ref(Date.now())
 const timingNotice = computed(()=>planTimingNotice(current.value,now.value))
 const currentResource = computed(() => schedule.value?.resources.find(r => r.berthId === current.value?.berthId))
@@ -126,6 +139,7 @@ defineExpose({refresh,locateAppointment,invalidate,readLoading:computed(()=>load
               <button class="bp-history-link" @click="showHistory">本次到访与版本记录 <span>{{ detail.versions.length }} 个版本</span><PortIcon name="arrow" :size="17"/></button>
             </div>
             <footer class="bp-detail-actions" :inert="detailLoading || undefined">
+              <div v-if="nextStep" class="bp-next-action"><p>{{ nextStep.note }}</p><button class="button button-primary" @click="nextStep.target==='anchorage'?emit('anchorage',detail.appointmentId):emit('operations',detail.appointmentId)">{{ nextStep.label }} <PortIcon name="arrow" :size="16"/></button></div>
               <template v-if="canArrange && editable">
                 <button v-if="!detail.planStatusCode || detail.planStatusCode==='DRAFT'" class="button button-primary" @click="openOperation('draft')">{{ current ? '编辑草稿' : '编制计划' }}</button>
                 <button v-if="detail.planStatusCode==='DRAFT' || latestCandidate" class="button button-primary" @click="openOperation('confirm')">确认安排</button>
@@ -133,7 +147,7 @@ defineExpose({refresh,locateAppointment,invalidate,readLoading:computed(()=>load
                 <button v-if="['DRAFT','CONFIRMED'].includes(detail.planStatusCode??'')" class="bp-quiet bp-cancel-plan" @click="openOperation('cancel')">取消计划</button>
               </template>
               <button v-if="canArrange && detail.canRecompile" class="button button-primary" @click="openOperation('draft')">重新编制计划</button>
-              <div class="bp-related"><button v-if="detail.events.length || ['APPROVED','COMPLETED'].includes(detail.appointmentStatusCode)" class="bp-quiet" @click="emit('operations',detail.appointmentId)">进港与靠离泊 <PortIcon name="document" :size="16"/></button><button class="bp-quiet" @click="emit('appointment',detail.appointmentId)">查看进港预约 <PortIcon name="arrow" :size="16"/></button><button v-if="detail.queueEntryId" class="bp-quiet" @click="emit('anchorage',detail.appointmentId)">查看锚地停留 <PortIcon name="anchor" :size="16"/></button></div>
+              <div class="bp-related"><button v-if="nextStep?.target!=='operations'&&(detail.events.length || ['APPROVED','COMPLETED'].includes(detail.appointmentStatusCode))" class="bp-quiet" @click="emit('operations',detail.appointmentId)">进港与靠离泊 <PortIcon name="document" :size="16"/></button><button class="bp-quiet" @click="emit('appointment',detail.appointmentId)">查看进港预约 <PortIcon name="arrow" :size="16"/></button><button v-if="detail.queueEntryId&&nextStep?.target!=='anchorage'" class="bp-quiet" @click="emit('anchorage',detail.appointmentId)">查看锚地停留 <PortIcon name="anchor" :size="16"/></button></div>
             </footer>
           </template>
           <div v-else class="bp-empty"><PortIcon name="ship" :size="34"/><p v-if="detailError" role="alert">{{ detailError }}</p><p v-else>{{ detailLoading ? '正在读取到访…' : '选择时间条或到访' }}</p><button v-if="detailError && selectedId" class="button" @click="model.select(selectedId)">重新读取</button></div>

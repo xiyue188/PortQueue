@@ -85,7 +85,8 @@
 .aq-history time { float:right; font-size:12px; color:#365773; }
 .aq-history p { font-size:13px; line-height:1.6; margin:8px 0; }
 /* 办理操作紧贴业务字段；确认窗口保留对象和原输入，避免额外说明挤占工作区。 */
-.aq-actions { display:flex; gap:12px; margin-top:auto; padding-top:16px; border-top:1px solid #c1dbe9; }.aq-actions .button { flex:1; min-height:44px; padding:10px 8px; gap:6px; font-size:14px; white-space:nowrap; }
+.aq-actions { display:flex; flex-wrap:wrap; gap:12px; margin-top:auto; padding-top:16px; border-top:1px solid #c1dbe9; }.aq-actions .button { flex:1; min-height:44px; padding:10px 8px; gap:6px; font-size:14px; white-space:nowrap; }
+.aq-actions.aq-plan-next>.button:first-child { flex-basis:100%; }
 .aq-field-action { background:none; border:0; color:#17628e; padding:0; display:inline-flex; gap:5px; align-items:center; font-size:14px; text-underline-offset:4px; min-height:24px; }.aq-field-action:hover { text-decoration:underline; }
 .aq-enter { white-space:nowrap; padding:10px 14px; font-size:14px; }
 .aq-feedback { position:fixed; z-index:15; bottom:26px; right:34px; max-width:calc(100vw - 40px); display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0; padding:10px 16px; background:#e2f3fc; color:#164e70; border-radius:6px; font-size:14px; box-shadow:0 6px 22px #244a6b26; }

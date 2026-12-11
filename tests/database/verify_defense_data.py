@@ -126,8 +126,9 @@ def main():
                     f"EXEC sys.sp_set_session_context @key=N'defense_ends_at',@value=N'{manifest['defenseEndsAt']}';\nGO\n")
     seed = source('28_defense_scenarios.sql', db)
     run(context + seed, db)
+    run(source('31_rehearsal_reference.sql', db), db)
     if signature(db) != before:
-        raise AssertionError('Same-source rerun changed data or audit')
+        raise AssertionError('Same-source scene/reference rerun changed data or audit')
     future = "DECLARE @a datetime2(0)=DATEADD(day,1,SYSUTCDATETIME());EXEC sys.sp_set_session_context @key=N'defense_as_of',@value=@a;\nGO\n"
     run(context + future + seed, db, 53951)
     changed = (f"DECLARE @a datetime2(0)=DATEADD(second,-1,CONVERT(datetime2(0),'{manifest['asOf']}'));"
@@ -160,7 +161,7 @@ VALUES('9806000','990060000',N'非本批现有船舶',@type,180,25,10,30000,@com
     finally:
         # 精确清理本进程刚创建的随机测试库；从不删除传入的答辩快照。
         run(f'ALTER DATABASE [{scratch}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{scratch}];', 'master')
-    passed = ['readonly_fact_checks', 'same_source_no_reset', 'future_rejected', 'changed_asof_rejected',
+    passed = ['readonly_fact_checks', 'same_source_no_reset', 'practice_vessels_no_reset', 'future_rejected', 'changed_asof_rejected',
               'missing_context_rejected', 'all_rows_and_audit_unchanged', 'unknown_nonempty_preserved']
     if manifest.get('defenseStartsAt'):
         passed += ['changed_defense_window_rejected', 'reversed_defense_window_rejected']

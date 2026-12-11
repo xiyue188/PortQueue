@@ -136,7 +136,7 @@ powershell -ExecutionPolicy Bypass -File .\database\prepare-defense-data.ps1 -Ve
 
 该路径只读业务事实、重新生成清单，核验失败保留原选择。工具通过编码明确的SQL文件交换结果，不要求用户修改终端代码页。
 
-正式答辩为 **12月14日13:30—14:00**。在13:00左右准备新快照，或平时需要重新从头演练时执行：
+正式答辩为 **12月14日13:30—14:00**，本聊天已安排12:30最后核查与整理。平时持续使用选定的展示库，不需要每次生成快照；启动时直接执行下方展示后端命令。只有明确需要恢复初始场景或准备答辩副本时才执行：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\database\prepare-defense-data.ps1 -SetDisplay
@@ -154,4 +154,4 @@ dotnet run --project src/PortQueue.Api --configuration Release --no-launch-profi
 
 前端照常在另一个终端启动，访问5173。切换库后退出再登录，避免旧会话混用。恢复开发库时停止展示后端、关闭设置了连接变量的终端，再用本手册的日常命令打开新终端启动；默认库仍是`PortQueue`。
 
-每次生成的数据由当时的真实时间决定，12月14日生成才会有当天的待办；本周预演不会预造12月14日的实际完成记录。已发生的历史用于近7/30天统计。完整角色故事与案例见[数据与业务故事](data/defense-dataset.md)，数据库工具选择当前展示库后可执行`database/30_defense_walkthrough.sql`只读核对。
+新快照的数据由准备时的真实时间决定；持续使用时，新到访从页面登记，填写这次的时间，不修改旧事实。完成详情的“登记下一次到访”复用船舶，清空旧日期并生成新的到访。12月14日最终整理保留已发生历史，不预造未来完成记录。完整角色故事与案例见[数据与业务故事](data/defense-dataset.md)，数据库工具选择当前展示库后可执行`database/30_defense_walkthrough.sql`只读核对。
