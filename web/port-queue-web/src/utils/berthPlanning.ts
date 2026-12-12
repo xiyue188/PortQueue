@@ -20,17 +20,23 @@ export function arrangementIssue(schedule: BerthSchedule, visit: BerthVisitDetai
   const start = Date.parse(proposal.plannedBerthingAt), end = Date.parse(proposal.plannedUnberthingAt)
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return '计划离泊须晚于计划靠泊'
   const overlap = (a:string,b:string|null) => Date.parse(a) < end && (!b || Date.parse(b) > start)
-  const actual = schedule.occupancies.find(o => o.berthId === proposal.berthId && o.appointmentId !== visit.appointmentId && overlap(o.actualBerthingAt,o.actualUnberthingAt))
+  const actual = schedule.occupancies.find(o => o.berthId === proposal.berthId && o.appointmentId !== visit.appointmentId && overlap(o.actualBerthingAt,o.actualUnberthingAt)
+    && (o.actualUnberthingAt || start <= Math.max(Date.now(), Date.parse(schedule.observedAt))))
   if (actual) return `${actual.shipName}${actual.actualUnberthingAt ? '的实际占用与该时段重叠' : '尚未离泊，不能确认该窗口'}`
   const plan = schedule.revisions.find(r => r.berthId === proposal.berthId && r.appointmentId !== visit.appointmentId && r.isCurrent && r.confirmedAt && ['CONFIRMED','EXECUTING'].includes(r.planStatusCode) && overlap(r.plannedBerthingAt,r.plannedUnberthingAt))
   return plan ? `与${plan.shipName}的已确认安排重叠` : ''
 }
-/** 在已读取范围内查找最早可用窗口；只建议，不自动保存或挤走其他船。 */
-export function findBerthWindow(schedule: BerthSchedule, visit: BerthVisitDetail): BerthProposal | undefined {
-  const duration = visit.estimatedOperationHours*3600_000
-  const earliest = Math.ceil(Math.max(Date.now(),Date.parse(schedule.from),Date.parse(visit.requestedArrivalAt))/900_000)*900_000
+export function searchStart(visit: BerthVisitDetail, preferred = 0) {
+  return Math.ceil(Math.max(Date.now(),Date.parse(visit.requestedArrivalAt),preferred)/900_000)*900_000
+}
+/** 同刻优先无需交接的泊位；自动建议不挤走已确认排期。 */
+export function findBerthWindow(schedule: BerthSchedule, visit: BerthVisitDetail, preferred = 0, duration = visit.estimatedOperationHours*3600_000): BerthProposal | undefined {
+  if (!Number.isFinite(duration) || duration <= 0) return
+  const earliest = searchStart(visit,Math.max(preferred,Date.parse(schedule.from)))
+  const occupied = new Set(schedule.occupancies.filter(o=>!o.actualUnberthingAt && o.appointmentId!==visit.appointmentId).map(o=>o.berthId))
+  const resources = [...schedule.resources].sort((a,b)=> Number(occupied.has(a.berthId))-Number(occupied.has(b.berthId)))
   for (let start = earliest; start+duration <= Date.parse(schedule.to); start += 900_000) {
-    for (const resource of schedule.resources) {
+    for (const resource of resources) {
       const proposal = {berthId:resource.berthId,plannedBerthingAt:new Date(start).toISOString(),plannedUnberthingAt:new Date(start+duration).toISOString()}
       if (!arrangementIssue(schedule,visit,proposal)) return proposal
     }

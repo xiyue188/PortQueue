@@ -76,7 +76,10 @@ async function propose(revision:BerthRevision,proposal:BerthProposal) {
   }
   await operation.value?.open(detail.value.planStatusCode==='DRAFT'?'draft':'adjustments',detail.value,proposal)
 }
-async function afterSaved(id:string,message:string) {
+async function afterSaved(id:string,message:string,plannedStart?:string) {
+  if(plannedStart && schedule.value && (Date.parse(plannedStart)<Date.parse(schedule.value.from) || Date.parse(plannedStart)>=Date.parse(schedule.value.to))) {
+    date.value=new Date(Date.parse(plannedStart)+8*3600_000).toISOString().slice(0,10)
+  }
   const before=identity.value;feedback.value=message;model.invalidate();emit('changed')
   await model.refresh()
   if(before!==identity.value)return

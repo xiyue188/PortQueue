@@ -166,13 +166,15 @@ BEGIN
             WHERE r.berth_id=@berth_id AND r.is_current=1 AND p.plan_status_code IN ('CONFIRMED','EXECUTING')
                 AND p.berth_plan_id<>@plan AND r.planned_berthing_at<@planned_unberthing_at AND r.planned_unberthing_at>@planned_berthing_at;
             IF @conflict IS NOT NULL THROW 52414,@conflict,1;
+            -- 确认排期只核对已发生的占用；未来计划不释放前船，靠泊登记仍按完整实际区间互斥。
             SELECT TOP(1) @conflict=CONCAT(N'预约 ',a.appointment_no,N' 的实际靠泊占用与此时段冲突，请核对实际离泊。')
             FROM dbo.v_port_event e JOIN dbo.berth_plan_revision r ON r.revision_id=e.executed_revision_id
             JOIN dbo.arrival_appointment a ON a.appointment_id=e.appointment_id
             OUTER APPLY(SELECT TOP(1) event_time FROM dbo.v_port_event u WHERE u.event_type_code='UNBERTHING'
                 AND u.executed_revision_id=e.executed_revision_id AND u.appointment_id=e.appointment_id ORDER BY event_time) finish
             WHERE e.event_type_code='BERTHING' AND e.appointment_id<>@appointment_id AND r.berth_id=@berth_id
-                AND e.event_time<@planned_unberthing_at AND (finish.event_time IS NULL OR finish.event_time>@planned_berthing_at);
+                AND e.event_time<@planned_unberthing_at AND (finish.event_time>@planned_berthing_at
+                    OR (finish.event_time IS NULL AND @planned_berthing_at<=SYSUTCDATETIME()));
             IF @conflict IS NOT NULL THROW 52415,@conflict,1;
             IF @current<>@revision_id
             BEGIN

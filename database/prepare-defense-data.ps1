@@ -135,7 +135,7 @@ $manifest = $json | ConvertFrom-Json
 $runtime = [ordered]@{server=$Server;database=$databaseName;connectionString=$connection;asOf=$manifest.asOf;targetDate=$manifest.targetDate;defenseStartsAt=$manifest.defenseStartsAt;defenseEndsAt=$manifest.defenseEndsAt;manifest=(Join-Path $snapshotDirectory 'manifest.json')}
 [IO.File]::WriteAllText((Join-Path $snapshotDirectory 'runtime.json'), ($runtime | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
 if ($SetDisplay) {
-    # Only a new publication must still have both untouched shifts. A resumed visit may have progressed.
+    # Only a new publication needs the untouched registration and the planned berth conflict.
     if ($PSCmdlet.ParameterSetName -eq 'Create') {
         [void](Invoke-SqlText ([IO.File]::ReadAllText($gate,[Text.Encoding]::UTF8)) $databaseName 'rehearsal-gate')
     }
@@ -146,7 +146,7 @@ if ($SetDisplay) {
 Write-Host "Verified snapshot: $databaseName"
 Write-Host "Manifest: $snapshotDirectory/manifest.json"
 if ($SetDisplay -and $Server -eq '(localdb)\PortQueueDev') {
-    Write-Host 'Start: powershell -NoProfile -ExecutionPolicy Bypass -File .\start-display.ps1'
+    Write-Host 'Selected the verified display database.'
     return
 }
 Write-Host 'To rehearse, stop only your PortQueue backend, then run in a new VS Code terminal:'

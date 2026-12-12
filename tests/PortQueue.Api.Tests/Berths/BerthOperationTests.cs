@@ -202,7 +202,7 @@ public sealed class BerthOperationTests(AppointmentDatabaseFixture fixture) : IC
     }
 
     [Fact]
-    public async Task ActualUnreleasedOccupancyBlocksFutureWindowAndExtensionKeepsExecutedBaseline()
+    public async Task OpenOccupancyBlocksImmediateButNotFuturePlansAndKeepsExecutedBaseline()
     {
         var seed = await Seed(); var other = await Seed(seed.Berth);
         await using var factory = fixture.Factory.WithWebHostBuilder(_ => { }); var (client, actor) = await Login(factory, "DISPATCHER"); using var loggedIn = client;
@@ -216,8 +216,13 @@ public sealed class BerthOperationTests(AppointmentDatabaseFixture fixture) : IC
             EXEC dbo.usp_record_port_entry @ap,@entry,@actor;
             EXEC dbo.usp_record_berth_event @ap,'BERTHING',@berthing,@revision,@actor;
             """, new { ap = seed.Appointment, revision = original.RevisionId, actor, confirmed = before.AddHours(-2).UtcDateTime, entry = before.AddHours(-1).UtcDateTime, berthing = before.UtcDateTime });
-        var future = await Success(client, Url(other, "draft"), Save(other));
-        using var occupied = await Send(client, Url(other, "confirm"), Confirm(future)); await Error(occupied, "BERTH_ACTUAL_OCCUPIED");
+        var now = DateTimeOffset.UtcNow;
+        var immediate = await Success(client, Url(other, "draft"), Save(other) with { PlannedBerthingAt = Iso(now.AddMinutes(-1)), PlannedUnberthingAt = Iso(now.AddHours(1)) });
+        using var occupied = await Send(client, Url(other, "confirm"), Confirm(immediate)); await Error(occupied, "BERTH_ACTUAL_OCCUPIED");
+        var future = await Success(client, Url(other, "draft"), Save(other, immediate) with { PlannedBerthingAt = Iso(now.AddDays(2)), PlannedUnberthingAt = Iso(now.AddDays(2).AddHours(2)) });
+        var next = await Success(client, Url(other, "confirm"), Confirm(future));
+        Assert.Equal("CONFIRMED", next.PlanStatusCode);
+        Assert.Equal(1, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.v_port_event WHERE appointment_id=@ap AND event_type_code='BERTHING'", new { ap=seed.Appointment }));
         original = original with { PlanStatusCode = "EXECUTING" };
         using var cancel = await Send(client, Url(seed, "cancel"), new BerthCancelRequest(Guid.NewGuid(), original.RevisionId, original.RevisionId, "不可取消实际记录") { ExpectedPlanStatusCode = original.PlanStatusCode }); await Error(cancel, "BERTH_CANCEL_FORBIDDEN");
         using var move = await Send(client, Url(seed, "adjustments"), Save(seed, original)); await Error(move, "BERTH_EXECUTION_RESTRICTED");

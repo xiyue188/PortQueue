@@ -36,9 +36,24 @@ async function fact(p:Page,name:string){
  if(name==='离泊')await p.waitForTimeout(1100)
  await p.getByRole('button',{name:'此刻',exact:true}).click();await p.locator('#op-reason').fill('依据本次功能验收的现场登记顺序')
  await p.getByRole('button',{name:`核对${name}时间`,exact:true}).click()
- const d=p.locator('.op-dialog[open]');await d.getByRole('button',{name:`确认${name}`,exact:true}).click()
+ const d=p.locator('.op-dialog[open]')
+ if(name==='靠泊'){
+   await expect(d).toContainText('计划靠泊');await expect(d).toContainText('实际时间')
+   if((await d.innerText()).includes('海岚新舟'))await p.screenshot({path:resolve(captures,'REGISTRATION','actual.png')})
+ }
+ await d.getByRole('button',{name:`确认${name}`,exact:true}).click()
  await expect(d).not.toBeVisible();await expect(p.locator('.op-selected')).toHaveAttribute('aria-busy','false')
 }
+test('新场首办：海岚新舟第9位调至第2位，原时段改泊，按同一到访查统计',async({browser})=>{
+ test.setTimeout(120000)
+ const qa=JSON.parse(readFileSync(process.env.PORTQUEUE_QA_RUNTIME!,'utf8').replace(/^\uFEFF/,''))
+ const manifest=JSON.parse(readFileSync(qa.manifest,'utf8').replace(/^\uFEFF/,''))
+ const contexts=await Promise.all([0,1,2].map(()=>browser.newContext({baseURL:`http://127.0.0.1:${qa.webPort}`,viewport:{width:1440,height:900},timezoneId:'Asia/Shanghai'})))
+ try{
+  const dispatcher=await login(contexts[0]!, '调度员'),reviewer=await login(contexts[1]!, '审核员'),recorder=await login(contexts[2]!, '记录员')
+  await draftToStatistics(dispatcher,reviewer,recorder,manifest.stories.find((s:{storyKey:string})=>s.storyKey==='REGISTRATION'))
+ }finally{await Promise.all(contexts.map(c=>c.close()))}
+})
 for(const [area,key] of [['南锚地','QUEUE-05'],['北锚地','QUEUE-13']] as const)
 test(`冷链转运${area}：在锚调序、冲突回滚、另选空档、实际离泊后追溯同一执行版本`,async({browser})=>{
  test.setTimeout(120000)
@@ -78,12 +93,11 @@ type Visit = {appointmentId:string; callNo:string; shipId:string; shipName:strin
 async function transfer(p:Page,recorder:Page,visit:Visit,key:string){
   await p.screenshot({path:resolve(captures,key,'queue.png')})
   await p.getByRole('button',{name:'安排泊位',exact:true}).click()
-  await p.getByRole('button',{name:'48小时'}).click()
   await expect.poll(async()=>p.locator('.bp-detail').innerText()).toContain(visit.shipName)
   await p.getByRole('button',{name:'编制计划',exact:true}).click()
   const d=p.locator('.bp-operation[open]'), select=d.getByRole('combobox',{name:'泊位',exact:true})
   await select.selectOption({label:'集装箱2号泊位'})
-  await expect(d.locator('.bp-operation-warning')).toContainText('远海天际尚未离泊')
+  await expect(d.locator('.bp-operation-warning')).toContainText('与远海天际的已确认安排重叠')
   await d.getByLabel('编制说明').fill('原拟2号泊位，核对前船占用')
   await p.screenshot({path:resolve(captures,key,'conflict.png')})
   const button=(name:string)=>p.getByRole('button',{name,exact:true})
@@ -93,12 +107,17 @@ async function transfer(p:Page,recorder:Page,visit:Visit,key:string){
   await button('确认生效').click()
   const rejection=await refused
   expect(rejection.status()).toBe(409)
-  expect((await rejection.json()).code).toBe('BERTH_ACTUAL_OCCUPIED')
+  expect((await rejection.json()).code).toBe('BERTH_PLAN_CONFLICT')
   await expect(d.locator('.bp-operation-error')).toBeVisible()
   expect((await plan()).planStatusCode).toBe('DRAFT')
   await d.getByRole('button',{name:'返回',exact:true}).click();await button('编辑草稿').click()
-  await button('查找可用窗口').click();await expect(select.locator('option:checked')).toHaveText('集装箱1号泊位')
-  await d.getByLabel('编制说明').fill('前船未离泊，改靠1号泊位')
+  const start=d.getByLabel('计划靠泊（北京时间）')
+  const original=await start.inputValue()
+  await button('全港找空档').click();await expect(select.locator('option:checked')).toHaveText('集装箱1号泊位')
+  await expect(d.getByRole('status')).toContainText('全港 3 个泊位')
+  await expect(start).toHaveValue(original)
+  await p.screenshot({path:resolve(captures,key,'recommended.png')})
+  await d.getByLabel('编制说明').fill('2号排期重叠，原时段改靠1号泊位')
   await button('保存草稿').click();await button('确认安排').click();await button('确认生效').click()
   await expect(d).not.toBeVisible();await expect(p.locator('.bp-next-action')).toContainText('登记离锚')
   const approved=await plan();expect(approved.planStatusCode).toBe('CONFIRMED')
@@ -130,10 +149,11 @@ async function draftToStatistics(dispatcher:Page,reviewer:Page,recorder:Page,vis
   await findAppointment(dispatcher,visit.appointmentNo)
   await dispatcher.getByRole('button',{name:'编辑草稿',exact:true}).click()
   const edit=dispatcher.getByRole('dialog',{name:'编辑预约草稿'})
-  await edit.getByLabel('申请到港').fill(local(Date.now()+10*60000))
-  await edit.getByLabel('申请离港').fill(local(Date.now()+250*60000))
-  await edit.getByRole('button',{name:'沿用申请时间'}).click()
-  await edit.getByLabel('特殊要求').fill('冷藏箱转运，优先衔接下一班冷链车队，可换靠同类泊位。')
+  const arrival=await edit.getByLabel('申请到港').inputValue()
+  expect(arrival.slice(0,10)).toBe(local().slice(0,10))
+  expect(Date.parse(arrival+'+08:00')).toBeGreaterThan(Date.now())
+  await edit.getByLabel('特殊要求').fill('冷藏箱衔接车队，船方首选集装箱2号泊位，可换靠同类泊位。')
+  await dispatcher.screenshot({path:resolve(captures,'REGISTRATION','draft.png')})
   await edit.getByRole('button',{name:'保存草稿',exact:true}).click();await expect(edit).not.toBeVisible()
   await dispatcher.getByRole('button',{name:'提交审核',exact:true}).click()
   await dispatcher.getByRole('dialog',{name:'提交审核'}).getByRole('button',{name:'确认提交',exact:true}).click()
@@ -151,6 +171,7 @@ async function draftToStatistics(dispatcher:Page,reviewer:Page,recorder:Page,vis
       await entry.getByRole('button',{name:'确认保存',exact:true}).click();await expect(entry).not.toBeVisible()
     }else await p.getByRole('button',{name:'刷新',exact:true}).click()
   }
+  await expect(dispatcher.locator('.aq-vessel').nth(8)).toContainText(visit.shipName)
   await dispatcher.getByRole('button',{name:new RegExp(`^${visit.shipName}，第`)}).click()
   await dispatcher.getByRole('button',{name:'移至第几位',exact:true}).click()
   await dispatcher.locator('#aq-new-position').fill('2')
@@ -158,6 +179,8 @@ async function draftToStatistics(dispatcher:Page,reviewer:Page,recorder:Page,vis
   await dispatcher.getByRole('button',{name:'确认调序'}).click()
   await expect(dispatcher.locator('.aq-vessel').nth(1)).toContainText(visit.shipName)
   await transfer(dispatcher,recorder,visit,'REGISTRATION')
+  const result=await read(dispatcher,`/api/berths/visits/${visit.appointmentId}`)
+  expect(result.versions.every((v:{plannedBerthingAt:string})=>Date.parse(v.plannedBerthingAt)===Date.parse(arrival+'+08:00'))).toBe(true)
 }
 async function arrange(p:Page,id:string,no:string,berth:string,fromAnchor=false){
  if(fromAnchor)await p.getByRole('button',{name:'安排泊位',exact:true}).click()
@@ -255,7 +278,6 @@ test('同访完整锚泊及直进：登记审批→调序排期→进港靠离�
   const directResult=await read(recorder,`/api/operations/visits/${direct.appointmentId}`);expect(directResult.visit.taskCode).toBe('COMPLETED')
   expect(directResult.events.map((e:{eventTypeCode:string})=>e.eventTypeCode).sort()).toEqual(['BERTHING','PORT_ENTER','UNBERTHING']);expect(directResult.visit.queueEntryId).toBeNull()
   expect((await read(recorder,'/api/operations/resources')).find((r:{berthId:string})=>r.berthId===resource.berthId).appointmentId).toBeNull()
-  await draftToStatistics(dispatcher,reviewer,recorder,manifest.stories.find((s:{storyKey:string})=>s.storyKey==='REGISTRATION'))
   expect(errors).toEqual([])
   writeFileSync(resolve(evidence,'journey-result.json'),JSON.stringify({database:qa.database,main:completed,direct:directResult,statistic:sample,errors,pass:true},null,2))
  }finally{await Promise.all(contexts.map(c=>c.close()))}
