@@ -1,3 +1,4 @@
+// 把浏览器筛选条件转换为预约查询参数，限制可接受的分页范围。
 using System.ComponentModel.DataAnnotations;
 using PortQueue.Application.Appointments;
 

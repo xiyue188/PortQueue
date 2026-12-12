@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 呈现港口、码头与设施的从属关系，避免仅凭同名资源判断归属。
 import type { ReferenceKind, ReferenceRecord } from '../../types/referenceData'
 import { statusName } from '../../utils/referenceDataSchema'
 defineProps<{ kind: ReferenceKind; rows: ReferenceRecord[]; selectedId: string; parentName: string; parentId: string; keyword: string; loading: boolean; error: string; total: number; page: number; pages: number }>()

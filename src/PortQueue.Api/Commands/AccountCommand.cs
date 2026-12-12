@@ -1,3 +1,4 @@
+// 从命令行维护本地账号和初始化演示身份；无需暴露公开的建号接口。
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Identity;

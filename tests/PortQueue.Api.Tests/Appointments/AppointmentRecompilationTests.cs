@@ -1,3 +1,4 @@
+// 变更后的预约须重新获批，才能为取消的计划重新编排。
 using System.Net;
 using System.Net.Http.Json;
 using Dapper;

@@ -1,3 +1,4 @@
+// 统一现场待办、事件与执行计划的数据形状，让实际时间与计划时间保持独立。
 export type OperationTask = 'ANCHORAGE_LEAVE' | 'PORT_ENTER' | 'BERTHING' | 'UNBERTHING' | 'COMPLETED' | 'NEEDS_PLAN' | 'CLOSED'
 export type OperationEventType = 'ANCHORAGE_ENTER' | 'ANCHORAGE_LEAVE' | 'PORT_ENTER' | 'BERTHING' | 'UNBERTHING'
 export interface OperationVisit {

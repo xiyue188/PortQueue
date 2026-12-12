@@ -1,3 +1,4 @@
+// 定义等待、利用和靠泊偏差的查询条件及样本明细，便于从指标追到到访。
 namespace PortQueue.Application.Statistics;
 
 /// <summary>统计值均由同一SQL查询产生；应用只负责授权、样本选择和表示。</summary>

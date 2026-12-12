@@ -1,3 +1,4 @@
+// 路由资料查询和维护请求，将版本冲突与资料引用限制映射为业务反馈。
 using System.Data;
 using System.Text.Json;
 using Dapper;

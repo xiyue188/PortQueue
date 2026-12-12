@@ -1,3 +1,4 @@
+// 审核入口只接收决定及其依据，审核人取自当前会话。
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Security.Claims;

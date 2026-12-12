@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 维护泊位可接纳的船型集合，船型字典和泊位适配关系分别处理。
 import { ref, watch } from 'vue'
 import ReferencePicker from './ReferencePicker.vue'
 import type { ReferenceRecord } from '../../types/referenceData'

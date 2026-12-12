@@ -1,3 +1,4 @@
+// 在部署前用 SQL Server 语法解析器逐文件定位 T-SQL 错误。
 using Microsoft.SqlServer.TransactSql.ScriptDom;
 
 // 仅静态解析 SQL Server 2019 语法，不连接 SQL Server，也不执行脚本。

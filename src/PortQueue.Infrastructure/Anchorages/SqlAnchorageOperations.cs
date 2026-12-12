@@ -1,3 +1,4 @@
+// 将锚地动作映射到事务过程，向调用方区分顺位已变、容量不足等业务结果。
 using System.Data;
 using Dapper;
 using Microsoft.Data.SqlClient;

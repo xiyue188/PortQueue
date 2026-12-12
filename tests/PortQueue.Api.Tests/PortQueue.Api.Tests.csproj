@@ -1,3 +1,4 @@
+<!-- 将 API 契约和真实 SQL Server 集成用例放在独立测试程序集。 -->
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>

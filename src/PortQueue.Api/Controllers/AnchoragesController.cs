@@ -1,3 +1,4 @@
+// 分别提供锚地概况、有效队列、停留详情和可入锚预约，避免只从队列推断在场情况。
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;

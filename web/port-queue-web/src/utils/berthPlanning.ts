@@ -35,6 +35,7 @@ export function findBerthWindow(schedule: BerthSchedule, visit: BerthVisitDetail
   const earliest = searchStart(visit,Math.max(preferred,Date.parse(schedule.from)))
   const occupied = new Set(schedule.occupancies.filter(o=>!o.actualUnberthingAt && o.appointmentId!==visit.appointmentId).map(o=>o.berthId))
   const resources = [...schedule.resources].sort((a,b)=> Number(occupied.has(a.berthId))-Number(occupied.has(b.berthId)))
+  // 先比时间再比泊位，避免某个泊位晚些有空就漏掉其他泊位更早的机会。
   for (let start = earliest; start+duration <= Date.parse(schedule.to); start += 900_000) {
     for (const resource of resources) {
       const proposal = {berthId:resource.berthId,plannedBerthingAt:new Date(start).toISOString(),plannedUnberthingAt:new Date(start+duration).toISOString()}

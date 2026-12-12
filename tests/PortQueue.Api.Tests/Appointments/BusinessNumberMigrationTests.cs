@@ -1,3 +1,4 @@
+// 验证展示编号迁移保留原始业务标识和请求关联。
 using System.Globalization;
 using System.Text.Json;
 using Dapper;

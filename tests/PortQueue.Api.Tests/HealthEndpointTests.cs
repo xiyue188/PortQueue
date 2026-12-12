@@ -1,3 +1,4 @@
+// 在无业务数据的情况下验证进程存活接口可以独立响应。
 using System.Net;
 using Microsoft.AspNetCore.Mvc.Testing;
 

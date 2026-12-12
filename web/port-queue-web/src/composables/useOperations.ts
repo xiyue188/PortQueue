@@ -1,3 +1,4 @@
+// 分别管理现场待办和到访时间线；切换对象时废弃上一请求的回填。
 import {onScopeDispose,ref} from 'vue'
 import {fetchOperationDetail,fetchOperationResources,fetchOperationVisits} from '../api/operations'
 import type {OperationResource,OperationTask,OperationVisitDetail,OperationVisitPage} from '../types/operations'

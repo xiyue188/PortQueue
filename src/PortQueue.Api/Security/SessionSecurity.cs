@@ -1,3 +1,4 @@
+// 配置 Cookie 会话、身份复核与防伪校验，让停用或换角色后的权限及时更新。
 using System.Globalization;
 using System.Security.Claims;
 using System.Security.Cryptography;

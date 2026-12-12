@@ -6,6 +6,7 @@
 USE [PortQueue];
 GO
 
+-- 三条路径都还原到预约。每个事件只走一条路径，同秒发生的不同事件不能合并。
 CREATE OR ALTER VIEW dbo.v_port_event
 AS
     SELECT
@@ -52,6 +53,7 @@ AS
     INNER JOIN dbo.berth_plan AS bp ON bp.berth_plan_id = r.berth_plan_id;
 GO
 
+-- 按停留而非船名配对入离锚；尚未离锚时保留这一行和空的离锚时间。
 CREATE OR ALTER VIEW dbo.v_anchorage_queue
 AS
     SELECT
@@ -95,6 +97,7 @@ AS
     ) AS leave_event;
 GO
 
+-- 当前版也可能是草稿。判断是否占用正式窗口，还要核对计划状态。
 CREATE OR ALTER VIEW dbo.v_current_berth_plan
 AS
     SELECT

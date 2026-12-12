@@ -1,3 +1,4 @@
+// 描述泊位动作、预览时的版本基准与办理结果；当前版和最新候选可以不同。
 namespace PortQueue.Application.Berths;
 
 public interface IBerthOperations

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 按船名或到访号独立定位一次到访，不要求先命中某一图表样本。
 import { computed, nextTick, ref, watch } from 'vue'
 import type { StatisticsReport, StatisticsSample } from '../types/statistics'
 import PortIcon from './PortIcon.vue'

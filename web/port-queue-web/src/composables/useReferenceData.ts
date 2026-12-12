@@ -1,3 +1,4 @@
+// 管理资料清单与档案读取，换类别或退出管理身份后旧响应不得覆盖新选择。
 import { computed, onScopeDispose, reactive, ref, watch, type ComputedRef } from 'vue'
 import { fetchReferenceDetail, fetchReferencePage, ReferenceError } from '../api/referenceData'
 import { queryFailure } from '../utils/queryFailure'

@@ -1,3 +1,4 @@
+// 汇集全港业务指标和模块入口，选择分布项时才切换到相应筛选。
 namespace PortQueue.Application.Overview;
 
 /// <summary>全港只读摘要；在场数按实际进出锚事件确定，不等同于有效队列长度。</summary>

@@ -84,6 +84,7 @@ BEGIN
 END;
 GO
 
+-- 分类触发器检查已写入的关联；公共事件不能漏写关联，靠同一受控事务保证。
 CREATE OR ALTER TRIGGER dbo.trg_anchorage_event_link_guard
 ON dbo.anchorage_event_link
 AFTER INSERT, UPDATE

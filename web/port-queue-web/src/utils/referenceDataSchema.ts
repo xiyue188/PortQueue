@@ -1,3 +1,4 @@
+// 按资料类别定义表单字段和选项，避免将显示名称作为数据库标识。
 import type { ReferenceKind, ReferenceSchema } from '../types/referenceData'
 const enabled = [{ code: 'ACTIVE', name: '启用' }, { code: 'DISABLED', name: '停用' }]
 export const referenceSchemas: Partial<Record<ReferenceKind, ReferenceSchema>> = {

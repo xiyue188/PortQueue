@@ -1,3 +1,4 @@
+<!-- 把查询脚本随程序集发布；此项目集中引用数据库驱动和 Dapper。 -->
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>

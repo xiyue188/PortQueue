@@ -1,3 +1,4 @@
+// 验证统计查询与导出的 HTTP 契约，确保两条入口采用相同筛选条件。
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;

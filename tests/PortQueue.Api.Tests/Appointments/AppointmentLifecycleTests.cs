@@ -1,3 +1,4 @@
+// 检查撤销、变更与重审对预约及关联资源的影响。
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;

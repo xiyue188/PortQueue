@@ -1,3 +1,4 @@
+// 按本港和时间窗查询泊位资源，单次到访另取完整版本及执行事实。
 using System.Text.Json;
 using Dapper;
 using Microsoft.Extensions.Configuration;

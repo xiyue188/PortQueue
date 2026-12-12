@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 将资料目录、所选档案和维护表单串联；离开管理身份时清理数据。
 import { computed, onScopeDispose, reactive, ref, watch } from 'vue'
 import type { SessionClient } from '../composables/useSession'
 import { useReferenceData } from '../composables/useReferenceData'

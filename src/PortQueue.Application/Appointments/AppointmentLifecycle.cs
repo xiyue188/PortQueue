@@ -1,3 +1,4 @@
+// 定义撤销、变更重审的影响和执行契约，让关联业务的变化可以在提交前核对。
 namespace PortQueue.Application.Appointments;
 
 // 同一到访后续操作的预览、写命令和回执契约；不另建重复业务状态。

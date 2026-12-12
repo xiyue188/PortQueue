@@ -1,3 +1,4 @@
+// 将审核决定与版本基准传给 SQL，在审核对象已变化时返回冲突。
 using System.Data;
 using Dapper;
 using Microsoft.Data.SqlClient;

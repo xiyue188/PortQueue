@@ -1,3 +1,4 @@
+// 同一 API 宿主提供 Web 服务与独立账号命令，二者共享配置和依赖注册。
 using PortQueue.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
 using PortQueue.Api.Errors;

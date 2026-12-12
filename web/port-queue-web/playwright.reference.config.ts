@@ -1,3 +1,4 @@
+// 限定正式资料维护页的浏览器回归范围和运行环境。
 import { defineConfig } from '@playwright/test'
 export default defineConfig({ testDir: './tests', testMatch: 'reference-data.spec.ts', workers: 1, fullyParallel: false, timeout: 30_000,
   outputDir: '../../artifacts/stage7d/playwright', reporter: [['list'], ['json', { outputFile: '../../artifacts/stage7d/frontend-results.json' }]],

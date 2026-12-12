@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 核对账号所属角色和联系信息，让授权身份与普通资料字段分开展示。
 defineProps<{ roleCode: string; phone?: string }>()
 // 四种单角色的既有职责只供核对；真正授权仍由会话、API和数据库重验。
 const roles = [{ code: 'ADMIN', name: '管理员', task: '资料维护与全部办理' }, { code: 'DISPATCHER', name: '调度员', task: '预约登记、队列与排期' }, { code: 'REVIEWER', name: '审核员', task: '预约审核' }, { code: 'RECORDER', name: '记录员', task: '实际作业登记' }]

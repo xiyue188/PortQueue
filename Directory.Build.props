@@ -1,3 +1,4 @@
+<!-- 统一各项目的编译与静态分析选项，避免编辑器和命令行用不同的检查标准。 -->
 <Project>
   <PropertyGroup>
     <LangVersion>latestMajor</LangVersion>

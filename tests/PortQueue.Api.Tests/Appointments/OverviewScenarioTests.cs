@@ -1,3 +1,4 @@
+// 核验总览样本的状态分布和关联事实，避免仅用界面数字作为依据。
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.Data.SqlClient;

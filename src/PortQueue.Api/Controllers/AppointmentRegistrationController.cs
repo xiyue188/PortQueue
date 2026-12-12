@@ -1,3 +1,4 @@
+// 区分新建、编辑草稿与提交审核，校验请求格式并绑定登录的录入人。
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Security.Claims;

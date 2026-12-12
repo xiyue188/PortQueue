@@ -1,3 +1,4 @@
+// 检查合成排队场景与重跑行为，避免重新装载覆盖已办理的停留。
 using Dapper;
 using Microsoft.Data.SqlClient;
 using PortQueue.Api.Tests.Appointments;

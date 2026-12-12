@@ -158,6 +158,7 @@ CREATE TABLE dbo.ship
     CONSTRAINT FK_ship_type FOREIGN KEY (ship_type_item_id) REFERENCES dbo.dictionary_item(dictionary_item_id)
 );
 
+-- 同一泊位允许多种船型；停用的是某个组合，不是船型本身。
 CREATE TABLE dbo.berth_ship_type
 (
     berth_id bigint NOT NULL,
@@ -279,6 +280,7 @@ CREATE TABLE dbo.berth_plan_revision
     CONSTRAINT FK_revision_confirmed_by FOREIGN KEY (confirmed_by) REFERENCES dbo.user_account(user_id)
 );
 
+-- 公共表记录何时、谁登记了什么事；业务归属由下方一张分类表补全。
 CREATE TABLE dbo.port_event
 (
     event_id bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_port_event PRIMARY KEY,
@@ -307,6 +309,7 @@ CREATE TABLE dbo.audit_log
     CONSTRAINT FK_audit_operator FOREIGN KEY (operator_id) REFERENCES dbo.user_account(user_id)
 );
 
+-- 三类关联共享事件主键，分别指向一次停留、一次预约或一个执行版本。
 CREATE TABLE dbo.anchorage_event_link
 (
     event_id bigint NOT NULL CONSTRAINT PK_anchorage_event_link PRIMARY KEY,
@@ -337,6 +340,7 @@ CREATE UNIQUE INDEX UX_queue_active_position
     ON dbo.anchorage_queue_entry(anchorage_id, queue_position)
     WHERE queue_status_code IN ('WAITING', 'ASSIGNED') AND queue_position IS NOT NULL;
 
+-- 索引只保证至多一版；创建和切换事务负责保证提交后有一版。
 CREATE UNIQUE INDEX UX_revision_current_per_plan
     ON dbo.berth_plan_revision(berth_plan_id)
     WHERE is_current = 1;

@@ -1,3 +1,4 @@
+// 为资源轴和到访详情分别提供计划版本及实际占用，避免混用两套时间。
 namespace PortQueue.Application.Berths;
 
 public interface IBerthQueries

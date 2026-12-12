@@ -1,3 +1,4 @@
+// 规定可维护的资料、版本快照和变更回执，跨类别共用受控操作契约。
 namespace PortQueue.Application.ReferenceData;
 
 /// <summary>固定八类基础资料契约；fields只承载各类白名单字段，不接受表名或SQL片段。</summary>

@@ -1,3 +1,4 @@
+// 验证预约办理与后续安排的衔接，防止重审后沿用过期的安排条件。
 using Dapper;
 using Microsoft.Data.SqlClient;
 

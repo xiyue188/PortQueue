@@ -1,3 +1,4 @@
+// 从查询结果构造可下载的数据文件，使导出继续沿用统计页的样本口径。
 using System.Globalization;
 using System.Text;
 

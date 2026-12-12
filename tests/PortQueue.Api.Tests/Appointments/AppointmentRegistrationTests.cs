@@ -1,3 +1,4 @@
+// 覆盖预约登记、草稿修改及提交时的业务限制和重复请求。
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;

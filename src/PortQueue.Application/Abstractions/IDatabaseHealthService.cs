@@ -1,3 +1,4 @@
+// 向 API 暴露数据库连通性检查，不让健康检查依赖具体 SQL 连接类型。
 namespace PortQueue.Application.Abstractions;
 
 /// <summary>

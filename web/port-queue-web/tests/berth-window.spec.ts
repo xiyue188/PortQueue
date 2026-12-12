@@ -1,3 +1,4 @@
+// 检查自动找空档在不同资源和时段下的推荐，不替代数据库的最终确认。
 import { expect, test } from '@playwright/test'
 import { arrangementIssue, findBerthWindow } from '../src/utils/berthPlanning'
 import type { BerthSchedule, BerthVisitDetail } from '../src/types/berth'

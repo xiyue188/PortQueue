@@ -1,3 +1,4 @@
+// 分开读取资源排期、可选到访和计划历史，时间轴范围不限制单船追溯。
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Text.RegularExpressions;

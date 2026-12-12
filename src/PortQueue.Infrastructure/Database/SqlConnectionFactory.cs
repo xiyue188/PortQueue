@@ -1,3 +1,4 @@
+// 按配置创建 SQL Server 连接；由每次调用管理自身连接的生命周期。
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Options;
 

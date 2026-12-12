@@ -1,3 +1,4 @@
+// 调用预约变更过程并返回关联影响，避免应用层逐表撤销造成部分成功。
 using System.Data;
 using System.Text.Json;
 using Dapper;

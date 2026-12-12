@@ -1,3 +1,4 @@
+// 验证驳回后的修改重提和历史回看，确保新旧申报可以区分。
 import { test, expect, type Page } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 import type { AppointmentDetail } from '../src/types/appointment'

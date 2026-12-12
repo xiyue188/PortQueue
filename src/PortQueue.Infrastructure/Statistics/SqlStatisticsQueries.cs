@@ -1,3 +1,4 @@
+// 从统计过程读取指标与对应样本，避免前端将分页明细重复汇总。
 using System.Data;
 using System.Security.Cryptography;
 using System.Text;

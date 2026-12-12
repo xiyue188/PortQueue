@@ -1,3 +1,4 @@
+// 把预约分页查询和单条详情分开，使跨页面选船不改变列表范围。
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;

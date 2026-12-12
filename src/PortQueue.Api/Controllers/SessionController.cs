@@ -1,3 +1,4 @@
+// 提供登录、退出和当前身份查询，让界面权限跟随服务端会话。
 using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Antiforgery;

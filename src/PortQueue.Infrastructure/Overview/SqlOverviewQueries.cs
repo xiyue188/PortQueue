@@ -1,3 +1,4 @@
+// 从全港查询结果组装总览，避免各组件单独读取产生不同时间口径。
 using System.Text.Json;
 using Dapper;
 using PortQueue.Application.Overview;

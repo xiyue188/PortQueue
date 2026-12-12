@@ -1,3 +1,4 @@
+// 读取待办和到访事实；登记、更正及回执核对遵循各自的授权条件。
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Security.Claims;

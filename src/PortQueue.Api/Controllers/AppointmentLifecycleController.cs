@@ -1,3 +1,4 @@
+// 让撤销和变更重审先展示对队列与计划的影响，再按原操作基准提交。
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Security.Claims;

@@ -1,3 +1,4 @@
+// 组织单次预约关联的船舶、航次和审核信息，供详情独立加载。
 namespace PortQueue.Application.Appointments;
 
 /// <summary>审核所需完整申报；与列表协议分开，历史停用基础资料仍按原引用读取。</summary>

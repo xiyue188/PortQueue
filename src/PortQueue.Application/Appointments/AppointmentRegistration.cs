@@ -1,3 +1,4 @@
+// 界定登记和草稿提交所需的申报数据，区分请求标识与业务编号。
 namespace PortQueue.Application.Appointments;
 
 /// <summary>登记的业务数据，不接受责任人、审核状态或审计时间。</summary>

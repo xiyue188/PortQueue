@@ -1,3 +1,4 @@
+// 调用现场查询、登记及回执过程，把事实冲突与可重试的读取失败分开。
 using System.Data;
 using System.Text.Json;
 using Dapper;

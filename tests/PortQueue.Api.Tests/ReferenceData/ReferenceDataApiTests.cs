@@ -1,3 +1,4 @@
+// 从 HTTP 边界检查资料维护的身份限制和请求格式。
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;

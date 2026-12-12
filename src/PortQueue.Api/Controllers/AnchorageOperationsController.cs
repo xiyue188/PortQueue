@@ -1,3 +1,4 @@
+// 处理入离锚、调序和预计靠泊变更；操作者从会话取得，不能由表单代填。
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Security.Claims;

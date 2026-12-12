@@ -190,6 +190,7 @@ BEGIN
         EXEC dbo.usp_operation_snapshot @appointment_id,@snapshot OUTPUT;
         IF @snapshot<>@expected_snapshot THROW 52506,N'预约、计划或事实已变化，请读取最新记录后重新预览。',1;
         IF @event_time>SYSUTCDATETIME() THROW 52507,N'实际时间不能在未来。',1;
+        -- 更正只改原事件时间，随后在提交前重验整次到访和相邻占用。
         IF @action='CORRECT_TIME'
         BEGIN
             SELECT @type=e.event_type_code,@before=(SELECT pe.* FROM dbo.port_event pe WHERE pe.event_id=e.event_id FOR JSON PATH,WITHOUT_ARRAY_WRAPPER)

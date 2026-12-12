@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 按需检索可引用的资料，选项保留稳定标识而非仅存显示名称。
 import { nextTick, onScopeDispose, ref, useId, watch } from 'vue'
 import { fetchReferencePage, ReferenceError } from '../../api/referenceData'
 import type { ReferenceKind, ReferenceRecord } from '../../types/referenceData'

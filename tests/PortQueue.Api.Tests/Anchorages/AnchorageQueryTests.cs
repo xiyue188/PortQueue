@@ -1,3 +1,4 @@
+// 核对锚地概况、队列与停留详情，防止分页或过滤遗漏实际在场记录。
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;

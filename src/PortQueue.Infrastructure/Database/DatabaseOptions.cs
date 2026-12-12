@@ -1,3 +1,4 @@
+// 集中约定数据库配置项，连接目标由运行环境选择，不硬编码在业务查询中。
 namespace PortQueue.Infrastructure.Database;
 
 /// <summary>

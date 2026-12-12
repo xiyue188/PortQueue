@@ -1,3 +1,4 @@
+// 统一受理编制、调整、确认和取消，核对身份与版本参数后交给泊位服务。
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Security.Claims;

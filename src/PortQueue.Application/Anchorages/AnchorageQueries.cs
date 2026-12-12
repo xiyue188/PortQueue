@@ -1,3 +1,4 @@
+// 按锚地、队列和单次停留划分查询结果，区分物理在场与有效顺位。
 namespace PortQueue.Application.Anchorages;
 
 public interface IAnchorageQueries

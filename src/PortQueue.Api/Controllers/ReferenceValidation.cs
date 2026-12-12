@@ -1,3 +1,4 @@
+// 按资料类别校验输入字段，避免把其他表单的属性带入当前维护操作。
 using System.Globalization;
 using System.Text.RegularExpressions;
 

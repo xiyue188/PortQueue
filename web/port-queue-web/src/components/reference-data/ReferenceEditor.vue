@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 管理资料编辑、差异核对和保存结果，保留提交时的原始版本依据。
 import { computed, nextTick, onScopeDispose, reactive, ref, watch } from 'vue'
 import { operateReference, ReferenceError } from '../../api/referenceData'
 import type { SessionClient } from '../../composables/useSession'

@@ -1,3 +1,4 @@
+// 检查审批权限、状态推进及审核记录，确保同一份申请不能被重复决定。
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;

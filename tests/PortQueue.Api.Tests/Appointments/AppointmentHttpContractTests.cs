@@ -1,3 +1,4 @@
+// 固定预约接口的参数、响应和错误契约，防止 HTTP 层变化破坏页面读取。
 using System.Net;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;

@@ -1,3 +1,4 @@
+// 将应用层的业务接口绑定到 SQL 实现，集中管理数据库依赖的注册。
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using PortQueue.Infrastructure.Database;

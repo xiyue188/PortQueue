@@ -1,3 +1,4 @@
+// 将到访和申请材料一起交给登记过程，按请求键处理重复提交。
 using System.Data;
 using System.Text.Json;
 using Dapper;

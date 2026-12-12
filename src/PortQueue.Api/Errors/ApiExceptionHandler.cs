@@ -1,3 +1,4 @@
+// 把未处理异常转换成可追踪的 HTTP 错误，避免将数据库内部信息传给页面。
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;

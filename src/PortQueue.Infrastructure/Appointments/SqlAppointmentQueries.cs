@@ -1,3 +1,4 @@
+// 执行参数化预约查询，分别映射清单与详情，避免把未命中当成数据库故障。
 using Dapper;
 using System.Data;
 using PortQueue.Application.Appointments;

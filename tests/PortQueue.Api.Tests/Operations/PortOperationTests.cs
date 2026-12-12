@@ -1,3 +1,4 @@
+// 核验进港、靠离泊及事实更正，避免时间更正破坏占用和执行版本。
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;

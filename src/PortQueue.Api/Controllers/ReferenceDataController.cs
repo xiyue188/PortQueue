@@ -1,3 +1,4 @@
+// 限定管理员可办理的资料种类和动作，查询、预览与写入使用同一业务标识。
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Security.Claims;

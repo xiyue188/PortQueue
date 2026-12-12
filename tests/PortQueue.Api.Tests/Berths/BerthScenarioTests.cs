@@ -1,3 +1,4 @@
+// 验证泊位演示数据的版本关系和重复装载行为。
 using System.Globalization;
 using Dapper;
 using Microsoft.Extensions.DependencyInjection;

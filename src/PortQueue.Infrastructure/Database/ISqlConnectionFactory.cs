@@ -1,3 +1,4 @@
+// 将连接创建与每项业务查询分离，使各模块共享同一数据源配置。
 using Microsoft.Data.SqlClient;
 
 namespace PortQueue.Infrastructure.Database;

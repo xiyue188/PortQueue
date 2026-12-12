@@ -1,3 +1,4 @@
+// 检查数据库运行选项，避免连接空闲后反复关库拖慢首次读取。
 using Dapper;
 using Microsoft.Data.SqlClient;
 

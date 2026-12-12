@@ -1,3 +1,4 @@
+<!-- 单独引入 T-SQL 解析器，语法检查无需启动业务 API。 -->
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>

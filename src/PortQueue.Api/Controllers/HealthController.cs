@@ -1,3 +1,4 @@
+// 只检查 Web 进程存活；确认数据库就绪还需读取一次真实业务记录。
 using Microsoft.AspNetCore.Mvc;
 
 namespace PortQueue.Api.Controllers;

@@ -1,3 +1,4 @@
+// 检查泊位排期与详情能区分候选、正式版本及实际占用。
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;

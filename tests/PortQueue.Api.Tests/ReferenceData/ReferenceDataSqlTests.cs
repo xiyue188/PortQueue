@@ -1,3 +1,4 @@
+// 检查资料写入的 SQL 约束与历史引用，避免停用操作改写原有语义。
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Globalization;

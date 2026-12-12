@@ -1,3 +1,4 @@
+// 用独立连接核对泊位办理，尤其是抢占同一窗口和首尾相接的不同结果。
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;

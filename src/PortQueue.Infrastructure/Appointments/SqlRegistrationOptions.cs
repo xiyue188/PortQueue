@@ -1,3 +1,4 @@
+// 读取可用于登记的基础资料，不把停用记录作为新预约的默认选择。
 using System.Text.Json;
 using Dapper;
 using PortQueue.Application.Appointments;

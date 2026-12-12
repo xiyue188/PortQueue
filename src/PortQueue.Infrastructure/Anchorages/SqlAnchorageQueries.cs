@@ -1,3 +1,4 @@
+// 读取锚地及停留查询脚本，保留与调序过程一致的队列快照。
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;

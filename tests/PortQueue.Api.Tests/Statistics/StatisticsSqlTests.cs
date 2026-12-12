@@ -1,3 +1,4 @@
+// 用可核算样本对照 SQL 的等待、资源占用和偏差结果。
 using System.Globalization;
 using System.Text.Json;
 using Dapper;

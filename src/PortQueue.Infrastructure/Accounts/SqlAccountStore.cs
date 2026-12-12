@@ -1,3 +1,4 @@
+// 通过受控 SQL 读取认证记录与维护账号，避免在控制器中直接操作凭据列。
 using Dapper;
 using PortQueue.Application.Accounts;
 using PortQueue.Infrastructure.Database;

@@ -1,3 +1,4 @@
+// 为集成用例部署独立 SQL Server 数据库，隔离测试数据与日常演练。
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.SqlClient;

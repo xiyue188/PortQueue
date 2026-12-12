@@ -1,3 +1,4 @@
+// 用真实队列检查调序的顺位连续性和并发变更保护。
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;

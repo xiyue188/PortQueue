@@ -1,3 +1,4 @@
+// 调用泊位事务和请求核对过程，保留权限、排期冲突与实际占用的不同错误语义。
 using System.Data;
 using System.Text.Json;
 using Dapper;
@@ -21,6 +22,7 @@ public sealed class SqlBerthOperations(ISqlConnectionFactory connections, IConfi
             revision_id = command.RevisionId, home_port_code = HomePortCode
         }, cancellationToken) ?? throw new InvalidOperationException("Berth operation result is missing.");
 
+    // 响应丢失时按原请求查回执，不再发起一次确认。
     public Task<BerthOperationResult?> FindRequestAsync(Guid requestKey, long actor, CancellationToken cancellationToken) =>
         ExecuteAsync("dbo.usp_get_berth_request", new { request_key = requestKey, operator_id = actor, home_port_code = HomePortCode }, cancellationToken);
 

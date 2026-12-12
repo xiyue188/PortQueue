@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 展示所选资料的字段和引用信息，编辑前先核对当前档案。
 import { computed } from 'vue'
 import type { ReferenceDetail, ReferenceKind } from '../../types/referenceData'
 import { fieldLabel, schemaFor, statusName } from '../../utils/referenceDataSchema'

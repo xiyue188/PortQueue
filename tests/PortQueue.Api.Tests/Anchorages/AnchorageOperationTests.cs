@@ -1,3 +1,4 @@
+// 验证按实际事件办理入离锚时，队列状态、在场数量与权限限制一致。
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;

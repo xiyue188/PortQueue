@@ -1,3 +1,4 @@
+// 列出受支持的资料类别及其字段契约，供目录与编辑表单共用。
 export const referenceKinds = ['companies', 'ships', 'ports', 'terminals', 'anchorages', 'berths', 'ship-types', 'accounts'] as const
 export type ReferenceKind = typeof referenceKinds[number]
 export interface ReferenceRecord { id: string; code: string; name: string; status: string; fields: Record<string, string | null> }

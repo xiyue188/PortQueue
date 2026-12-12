@@ -1,3 +1,4 @@
+// 为图表、样本追溯和文件导出提供一致的统计请求入口。
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using Microsoft.AspNetCore.Authorization;

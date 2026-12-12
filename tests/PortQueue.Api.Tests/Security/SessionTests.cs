@@ -1,3 +1,4 @@
+// 核对登录、会话有效性和登出行为，避免客户端角色显示代替认证。
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;

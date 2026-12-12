@@ -1,3 +1,4 @@
+<!-- Web 宿主负责装配应用契约和 SQL 实现，HTTP 管道只在这里启动。 -->
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>

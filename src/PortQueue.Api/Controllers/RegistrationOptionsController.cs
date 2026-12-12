@@ -1,3 +1,4 @@
+// 为预约表单提供可选船舶等资料，避免浏览器固化可能已停用的选项。
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using PortQueue.Application.Appointments;

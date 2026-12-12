@@ -1,3 +1,4 @@
+// 验证撤销与变更时的关联影响预览，以及用户确认后的页面反馈。
 import { expect, test, type Page } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 import type { AppointmentDetail } from '../src/types/appointment'

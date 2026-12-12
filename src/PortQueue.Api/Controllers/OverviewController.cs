@@ -1,3 +1,4 @@
+// 为总览提供全港口径的数据，不以当前预约页的局部样本代替全量统计。
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using PortQueue.Application.Overview;

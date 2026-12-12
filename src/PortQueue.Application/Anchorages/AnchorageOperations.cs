@@ -1,3 +1,4 @@
+// 描述一次锚地变更的目标停留与并发依据，避免误操作同船的下一次排队。
 namespace PortQueue.Application.Anchorages;
 
 public interface IAnchorageOperations

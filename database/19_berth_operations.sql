@@ -31,6 +31,7 @@ BEGIN
     BEGIN TRY
         BEGIN TRANSACTION;
         DECLARE @lock int;
+        -- 确认和现场登记共用事务锁，避免两次检查都看到同一空档。
         EXEC @lock=sys.sp_getapplock @Resource=N'PortQueue.Schedule',@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=10000;
         IF @lock<0 THROW 52401,'Schedule is busy.',1;
         IF NOT EXISTS(SELECT 1 FROM dbo.user_account u WITH(UPDLOCK,HOLDLOCK) JOIN dbo.role r WITH(HOLDLOCK) ON r.role_code=u.role_code
@@ -157,6 +158,7 @@ BEGIN
                     (SELECT * FROM dbo.berth_plan_revision WHERE revision_id=@revision_id FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER),@operator_id);
             END;
         END;
+        -- 草稿只保存意图；确认才检查其他正式窗口。首尾相接允许交接，所以用严格不等号。
         IF @action='CONFIRM' AND @unchanged=0
         BEGIN
             DECLARE @conflict nvarchar(2048);

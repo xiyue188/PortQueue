@@ -1,3 +1,4 @@
+// 集中定义仅在显式启用的开发环境中可用的四个演示身份。
 using System.Text;
 using Microsoft.AspNetCore.Identity;
 using PortQueue.Application.Accounts;

@@ -1,3 +1,4 @@
+// 描述现场待办、实际事件与更正请求；已发生的事实不由计划时间推导。
 namespace PortQueue.Application.Operations;
 
 public interface IPortOperations
