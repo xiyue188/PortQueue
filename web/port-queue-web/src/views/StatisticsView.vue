@@ -4,6 +4,7 @@
 import {computed,nextTick,onScopeDispose,ref,watch} from 'vue'
 import type {EChartsCoreOption} from 'echarts/core'
 import StatisticsChart from '../components/StatisticsChart.vue'
+import StatisticsVisitSearch from '../components/StatisticsVisitSearch.vue'
 import PortIcon from '../components/PortIcon.vue'
 import type {SessionClient} from '../composables/useSession'
 import {shanghaiDate,statisticsPeriod,useStatistics} from '../composables/useStatistics'
@@ -161,7 +162,9 @@ const mainOption=computed<EChartsCoreOption>(()=>{
      <footer class="stats-comparison-foot">{{theme==='waiting'?'实际靠泊至离泊，未离泊计至观察时刻。':'按靠泊时的执行版本核对，不另加准点容差。'}}</footer>
     </section>
    </div>
-   <section class="stats-samples glass-panel" aria-labelledby="stats-samples-title" :aria-busy="loading" :inert="loading||undefined"><header><h2 id="stats-samples-title">统计明细</h2><button v-if="drill" class="stats-selection" aria-label="清除图形筛选" @click="clearPick">{{drillLabel}}<PortIcon name="close" :size="13"/></button><span>{{report?`${samples.length} 条样本`:'未读取'}}</span><button v-if="drill" class="stats-quiet" @click="clearPick">返回全部样本</button><span v-if="loading" role="status">正在更新…</span></header>
+   <section class="stats-samples glass-panel" aria-labelledby="stats-samples-title" :aria-busy="loading" :inert="loading||undefined"><header><h2 id="stats-samples-title">统计明细</h2><button v-if="drill" class="stats-selection" aria-label="清除图形筛选" @click="clearPick">{{drillLabel}}<PortIcon name="close" :size="13"/></button><span>{{report?`${samples.length} 条样本`:'未读取'}}</span><button v-if="drill" class="stats-quiet" @click="clearPick">返回全部样本</button><span v-if="loading" role="status">正在更新…</span>
+    <StatisticsVisitSearch v-if="report" :report="report" :active="active" @select="openVisit"/>
+   </header>
     <div ref="sampleScroll" class="stats-table-scroll"><table><thead><tr><th v-for="h in headers" :key="h">{{h}}</th></tr></thead><tbody><tr v-for="s in pageSamples" :key="s.sampleKey" :class="{'is-selected':selected?.sampleKey===s.sampleKey}"><td><button :aria-label="`查看${s.shipName}的${s.callNo}`" @click="openVisit(s)">{{s.shipName}}</button><small :title="s.callNo">{{s.callNo}}</small></td><template v-if="kind==='deviation'"><td>{{s.versionNo===null?'—':`V${s.versionNo}`}} · {{s.berthName}}</td><td>{{shortTime(s.startedAt)}}</td><td>{{shortTime(s.endedAt)}}</td><td>{{signed(s.minutes)}}</td></template><template v-else-if="kind==='occupancy'"><td>{{s.berthName}}</td><td>{{shortTime(s.startedAt)}}</td><td>{{shortTime(s.endedAt)}}</td><td>{{hours(s.minutes)}}</td></template><template v-else><td>{{kind==='visit'?'到访累计':s.anchorageName}}</td><td>{{shortTime(s.startedAt)}}</td><td>{{shortTime(kind==='current'?report?.asOf:s.endedAt)}}</td><td>{{hours(s.minutes)}}</td></template></tr></tbody></table><div v-if="!samples.length" class="stats-empty">{{loading?'正在读取统计…':error?'明细尚未读取，不能导出':drill?'所选范围没有对应样本':'该范围没有统计样本'}}</div></div>
     <footer><span>{{sourceNote}}</span><div class="stats-pager"><button class="icon-button" :disabled="page<=1" aria-label="上一页统计明细" @click="page--"><PortIcon name="left" :size="16"/></button><span>{{range}}</span><button class="icon-button" :disabled="page>=pages" aria-label="下一页统计明细" @click="page++"><PortIcon name="right" :size="16"/></button></div></footer>
    </section>

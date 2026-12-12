@@ -40,6 +40,26 @@ async function setup(page:Page,role:string|null='REVIEWER'){
 const query=(page:Page)=>page.locator('.stats-query').getByRole('button',{name:'查询',exact:true})
 const nav=(page:Page,name:string)=>page.getByRole('navigation',{name:'业务导航'}).getByRole('button',{name,exact:true})
 
+test('按船名或到访号直查跨页样本，不改变当前下钻、分页和导出范围',async({page})=>{
+ const state=await setup(page)
+ await page.getByRole('button',{name:'靠泊准点分析',exact:true}).click()
+ await page.getByLabel('选择图形明细').selectOption('deviation-1')
+ const input=page.getByRole('combobox',{name:'查找统计到访'})
+ await input.fill('远洋23')
+ const options=page.getByRole('listbox',{name:'匹配的到访'})
+ await expect(options.getByRole('option',{name:/远洋23号.*YS-CALL-23/})).toHaveCount(1)
+ await input.press('Enter')
+ await expect(page.locator('.stats-visit-dialog')).toContainText('YS-CALL-23')
+ await page.getByRole('button',{name:'返回统计'}).click()
+ await expect(page.locator('.stats-samples tbody')).toContainText('海岚晨星')
+ await input.fill('ys-call-22');await options.getByRole('option',{name:/远洋22号.*YS-CALL-22/}).click()
+ await expect(page.locator('.stats-visit-dialog')).toContainText('YS-CALL-22')
+ await page.getByRole('button',{name:'返回统计'}).click()
+ await input.fill('无此船');await expect(page.getByText('当前查询范围没有匹配的到访')).toBeVisible()
+ await input.press('Escape');await expect(input).toHaveValue('')
+ expect(state.queries).toHaveLength(1);expect(state.writes).toEqual([])
+})
+
 test('近7日含结束日、完整候选、10条分页和明细导出范围完整',async({page})=>{
  const s=await setup(page);expect(new URLSearchParams(s.queries[0]).get('from')).toBe(from);expect(new URLSearchParams(s.queries[0]).get('to')).toBe(to)
  await expect(page.getByRole('combobox',{name:'筛选统计船舶'}).locator('option')).toHaveCount(24);await expect(page.getByRole('combobox',{name:'筛选统计泊位'})).toContainText('已停用')

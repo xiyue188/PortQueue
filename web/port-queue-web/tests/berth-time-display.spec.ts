@@ -75,11 +75,11 @@ test('重叠安排可全部翻阅，缩放后拖动仍按15分钟吸附且可取
   // 每个重叠资源从完整清单逐项定位，集合必须与明细一致。
   const ids=new Set<string>()
   for(const row of await page.locator('.bp-resource-row').all()){
-    const chooser=row.getByRole('button',{name:/重叠安排/})
+    const chooser=row.getByRole('button',{name:/个版本/})
     if(await chooser.count()){
       await chooser.click()
       const revisions=await page.locator('.bp-overlap-options>button').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('data-revision-id')!))
-      await page.getByRole('button',{name:'关闭重叠安排'}).click()
+      await page.getByRole('button',{name:'关闭排期版本'}).click()
       for(const id of revisions){
         await chooser.click();await page.locator(`.bp-overlap-options>button[data-revision-id="${id}"]`).click()
         await expect(row.locator(`.bp-plan-bar[data-revision-id="${id}"]`)).toBeVisible();ids.add(id)

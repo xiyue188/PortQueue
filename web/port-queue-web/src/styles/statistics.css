@@ -3,6 +3,9 @@
 .statistics-workspace:has(.stats-feedback.is-error){grid-template-rows:36px 40px auto 72px minmax(200px,1.3fr) minmax(150px,.85fr)}
 .statistics-workspace button,.stats-dialog button{font:inherit;border-radius:7px;cursor:pointer}
 .statistics-workspace button:disabled{cursor:default;opacity:.45}
+.statistics-workspace .stats-samples{overflow:visible;position:relative;z-index:3}
+.stats-chart-frame:not(:has(.stats-chart-canvas[style])){overflow:hidden}
+.statistics-workspace .stats-chart-canvas{min-height:0}
 .stats-toolbar{display:flex;align-items:center;gap:12px;min-width:0}
 .stats-toolbar>.stats-quiet{margin-left:auto}.stats-toolbar>.button{min-height:36px;padding:0 13px;font-size:13px}
 .stats-segmented{display:inline-flex;padding:4px;background:#dbeef87a;border:1px solid #eef8fc;border-radius:9px;gap:2px}

@@ -254,8 +254,36 @@
 .bp-plan-caption{gap:2px;font-size:12px;width:100%}
 .bp-plan-caption strong{font-size:15px;line-height:20px;gap:5px}
 .bp-plan-caption strong svg{flex:none}
+.bp-plan-bar{container-type:inline-size;padding-inline:7px}
+.bp-continuation{position:absolute;inset:0 0 0 auto;width:var(--bp-continuation);border-left:1px dashed #7dabc8;background:repeating-linear-gradient(135deg,#b9d2e338 0 4px,transparent 4px 10px);pointer-events:none}
+.bp-plan-caption b{font-weight:inherit;overflow:hidden;text-overflow:ellipsis}
+.bp-plan-caption small{display:none;font-weight:500;font-size:12px}
+.bp-plan-caption em{font-style:normal}
+.bp-plan-caption sup{line-height:0;margin-left:2px}
+@container (max-width:156px){
+  .bp-plan-caption strong{font-size:14px;gap:4px}
+  .bp-plan-caption strong svg:not(.bp-time-alert),.bp-plan-caption em{display:none}
+  .bp-plan-caption small{display:inline;margin-left:auto}
+}
+@container (max-width:116px){
+  .bp-plan-caption strong{font-size:13px;gap:2px}
+  .bp-plan-caption small{font-size:11px}
+  .bp-plan-caption .bp-drag-handle{display:none}
+}
+@container (max-width:99px){.bp-plan-caption strong{font-size:12px}.bp-plan-caption small{font-size:11px}}
+@container (max-width:83px){.bp-plan-caption small{display:none}}
+@media(min-width:1300px) and (max-height:840px){
+  .bp-timeline-controls{display:flex;align-items:center;gap:12px;padding:5px 12px}
+  .bp-timeline-controls .bp-panel-toolbar,.bp-timeline-controls .bp-legend{padding:0}
+  .bp-timeline-controls .bp-panel-toolbar h3{display:none}
+  .bp-timeline-controls .bp-legend{flex:1;gap:9px}
+  .bp-timeline-controls .bp-legend i{width:13px}
+  .bp-axis-footer{padding-block:2px}
+}
 .bp-occupancy{height:18px}
-.bp-occupancy button{font-size:11px;padding:0 6px;line-height:17px}
+.bp-occupancy button{font-size:11px;padding:0 6px;line-height:17px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.bp-occupancy{container-type:inline-size}
+@container (max-width:50px){.bp-occupancy button{font-size:0;padding:0;width:100%;height:16px;vertical-align:top;background:#437ea8}}
 .bp-scale{display:flex;gap:6px;align-items:center;margin-left:auto;font-size:12px}
 .bp-scale select{border:1px solid #adcadd;border-radius:5px;background:#eef8ff;color:#285978;padding:3px;font:inherit}
 .bp-overlap-choice{display:flex;align-items:center;justify-content:space-between;gap:3px;border:1px solid #b2cfe2;border-radius:5px;background:#eff8fd;padding:5px;font-size:12px;line-height:18px;color:#245e88;white-space:nowrap}

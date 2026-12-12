@@ -5,7 +5,7 @@ import type {BerthRevision,BerthResource} from '../src/types/berth'
 const evidence='../../artifacts/ui-fix-dec1'
 const resources:BerthResource[]=[1,2,3].map(n=>({berthId:String(n),code:`B${n}`,name:n===1?'综合泊位':`集装箱${n-1}号泊位`,terminalName:'洋山码头',statusCode:'AVAILABLE',terminalStatusCode:'AVAILABLE',portStatusCode:'ENABLED',lengthM:400,maxDraftM:20,maxDwt:200000,shipTypes:[{itemId:'1',name:'集装箱船'}]}))
 const revisions:BerthRevision[]=Array.from({length:9},(_,i)=>({revisionId:String(100+i),berthPlanId:String(i===8?2:i+1),appointmentId:String(i===8?2:i+1),shipName:i===8?'远洋2号':`远洋${i+1}号`,callNo:`CALL-${i+1}`,berthId:'1',versionNo:i===8?2:1,plannedBerthingAt:'2026-12-01T10:00:00+08:00',plannedUnberthingAt:'2026-12-01T14:00:00+08:00',planStatusCode:'CONFIRMED',isCurrent:i!==8,confirmedAt:i===8?null:'2026-11-30T10:00:00+08:00',revisedAt:'2026-11-30T09:00:00+08:00',revisionReason:'排期',revisedByName:'调度员',confirmedByName:i===8?null:'调度员'}))
-async function setup(page:Page){
+async function setup(page:Page,entries=revisions){
   await page.clock.install({time:new Date('2026-12-01T15:30:00+08:00')})
   const errors:string[]=[],writes:string[]=[],reads:string[]=[]
   page.on('pageerror',e=>errors.push(e.message))
@@ -19,7 +19,7 @@ async function setup(page:Page){
     if(path==='/api/berths/schedule'){
       reads.push(url.search)
       const from=url.searchParams.get('from')!,to=url.searchParams.get('to')!
-      return route.fulfill({json:{observedAt:'2026-12-01T07:30:00Z',from,to,resources,revisions:from.startsWith('2026-11-30')?revisions:[],occupancies:[]}})
+      return route.fulfill({json:{observedAt:'2026-12-01T07:30:00Z',from,to,resources,revisions:from.startsWith('2026-11-30')?entries:[],occupancies:[]}})
     }
     if(path==='/api/berths/visits')return route.fulfill({json:{items:[],page:1,pageSize:8,totalCount:0}})
     if(path.startsWith('/api/berths/visits/')){
@@ -51,9 +51,31 @@ test('历史空日期返回当前时刻会重读今天并从明细切回时间�
   expect(state.reads).toHaveLength(3);expect(state.writes).toEqual([]);expect(state.errors).toEqual([])
   await page.screenshot({path:`${evidence}/berth-current.png`})
 })
+test('晚班三次到访四个版本按时段分轨，短条可读且不把版本数误称为冲突',async({page})=>{
+ const entries=[['海岚凌波','16:00','20:59'],['海岚新舟','19:30','21:30'],['海岚远帆','22:30','02:30'],['海岚远帆','22:30','03:00']].map(([shipName,from,to],i)=>({
+   ...revisions[i]!,shipName:shipName!,appointmentId:String(Math.min(i+1,3)),berthPlanId:String(Math.min(i+1,3)),versionNo:i===3?2:1,isCurrent:i!==3,confirmedAt:i===3?null:revisions[i]!.confirmedAt,
+   plannedBerthingAt:`2026-12-01T${from}:00+08:00`,plannedUnberthingAt:`2026-12-0${i<2?1:2}T${to}:00+08:00`,planStatusCode:i<2?'COMPLETED':'CONFIRMED'
+ }))
+ await page.setViewportSize({width:1440,height:900});await setup(page,entries)
+ const row=page.locator('.bp-resource-row').first()
+ await expect(row.getByRole('button',{name:/3次到访，4个版本/})).toBeVisible()
+ await expect(row.locator('.bp-plan-bar')).toHaveCount(4)
+ await expect(page.locator('.bp-ticks small').last()).toHaveText('12/02')
+ const widths=await row.locator('.bp-plan-bar').evaluateAll(bars=>bars.map(bar=>bar.getBoundingClientRect().width))
+ expect(widths[2]!/widths[1]!).toBeCloseTo(2)
+ expect(widths[3]!/widths[1]!).toBeCloseTo(2.25)
+ await page.setViewportSize({width:1366,height:768})
+ await expect(row.locator('.bp-plan-bar')).toHaveCount(4)
+ for(const bar of await row.locator('.bp-plan-bar').all()){
+   await expect(bar).toBeInViewport({ratio:.96})
+   expect(await bar.locator('.bp-plan-caption').evaluate(el=>Array.from(el.children).every(c=>c.scrollWidth<=c.clientWidth+1))).toBe(true)
+ }
+ await row.locator('.bp-overlap-choice').click();await expect(page.locator('.bp-overlap-options')).toContainText('调整待确认')
+})
 test('完整重叠清单定位候选版本，保持时间比例与拖动取消',async({page})=>{
   await page.setViewportSize({width:1366,height:768})
-  const state=await setup(page),entry=page.getByRole('button',{name:'综合泊位重叠安排，9项'})
+  const state=await setup(page),entry=page.getByRole('button',{name:'综合泊位，8次到访，9个版本'})
+  await page.getByLabel('时间轴比例',{exact:true}).selectOption('48')
   await expect(page.locator('.bp-track-pages')).toHaveCount(0)
   for(const r of revisions){
     await entry.click();await expect(page.locator('.bp-overlap-options>button')).toHaveCount(9)
