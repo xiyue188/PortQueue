@@ -2,8 +2,8 @@
    不创建对象、不更改事实；从来源清单定位同一次到访，避免同船不同航次混淆。 */
 SET NOCOUNT ON;
 IF DB_NAME() NOT LIKE 'PortQueueDefense[_]%' THROW 53990,N'请先选择本次独立展示库。',1;
--- 默认江海明珠；北锚地改为 QUEUE-13。新办航次可直接把 NULL 换成界面上的 'PC-...'。
-DECLARE @story varchar(40)='QUEUE-05', @call_no varchar(50)=NULL, @id bigint;
+-- 默认海岚新舟；江海明珠用 QUEUE-05，远海星河用 QUEUE-13。新航次直接把 NULL 换成页面上的 'PC-...'。
+DECLARE @story varchar(40)='REGISTRATION', @call_no varchar(50)=NULL, @id bigint;
 IF @call_no IS NULL SELECT @call_no=c.call_no FROM dbo.audit_log l
 JOIN dbo.port_call c ON c.port_call_id=TRY_CONVERT(bigint,l.record_id)
 WHERE l.table_name='port_call' AND l.operation_type='INSERT' AND JSON_VALUE(l.new_data_json,'$.story_key')=@story;
@@ -18,10 +18,12 @@ LEFT JOIN dbo.user_account u ON u.user_id=a.reviewed_by WHERE a.appointment_id=@
 SELECT q.anchorage_name AS 锚地,q.queue_status_code AS 队列状态,q.queue_position AS 当前顺位,
     DATEADD(hour,8,q.entered_anchorage_at) AS 入锚,DATEADD(hour,8,q.left_anchorage_at) AS 离锚,
     CONVERT(decimal(18,4),DATEDIFF_BIG(second,q.entered_anchorage_at,q.left_anchorage_at)/60.0) AS 等泊分钟,
-    r.old_position AS 调前,r.new_position AS 调后,r.adjustment_reason AS 原因
+    r.old_position AS 调前,r.new_position AS 调后,r.adjustment_reason AS 原因,u.display_name AS 调序人,DATEADD(hour,8,r.adjusted_at) AS 调序时间
 FROM dbo.v_anchorage_queue q LEFT JOIN dbo.queue_adjustment_record r ON r.queue_entry_id=q.queue_entry_id
+LEFT JOIN dbo.user_account u ON u.user_id=r.adjusted_by
 WHERE q.appointment_id=@id ORDER BY q.queue_entry_id,r.adjustment_id;
-SELECT p.plan_status_code AS 计划状态,b.berth_name AS 泊位,r.version_no AS 版本,r.is_current AS 当前版本,
+SELECT p.plan_status_code AS 整单状态,b.berth_name AS 泊位,r.version_no AS 版本,r.is_current AS 当前版本,
+    CASE WHEN r.confirmed_at IS NULL THEN N'未确认' ELSE N'已确认' END AS 版本确认,
     DATEADD(hour,8,r.planned_berthing_at) AS 计划靠泊,DATEADD(hour,8,r.confirmed_at) AS 确认时刻,r.revision_reason AS 编制说明
 FROM dbo.v_current_berth_plan p JOIN dbo.berth_plan_revision r ON r.berth_plan_id=p.berth_plan_id
 JOIN dbo.berth b ON b.berth_id=r.berth_id WHERE p.appointment_id=@id ORDER BY r.version_no;
@@ -32,6 +34,8 @@ LEFT JOIN dbo.user_account u ON u.user_id=e.recorded_by WHERE e.appointment_id=@
 ;WITH related(kind,id) AS (
     SELECT 'arrival_appointment',@id UNION ALL SELECT 'port_call',port_call_id FROM dbo.arrival_appointment WHERE appointment_id=@id
     UNION ALL SELECT 'anchorage_queue_entry',queue_entry_id FROM dbo.v_anchorage_queue WHERE appointment_id=@id
+    UNION ALL SELECT 'queue_adjustment_record',r.adjustment_id FROM dbo.queue_adjustment_record r
+        JOIN dbo.v_anchorage_queue q ON q.queue_entry_id=r.queue_entry_id WHERE q.appointment_id=@id
     UNION ALL SELECT 'berth_plan',berth_plan_id FROM dbo.berth_plan WHERE appointment_id=@id
     UNION ALL SELECT 'berth_plan_revision',r.revision_id FROM dbo.berth_plan_revision r JOIN dbo.berth_plan p ON p.berth_plan_id=r.berth_plan_id WHERE p.appointment_id=@id
     UNION ALL SELECT 'port_event',event_id FROM dbo.v_port_event WHERE appointment_id=@id)

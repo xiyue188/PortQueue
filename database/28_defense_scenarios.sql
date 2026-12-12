@@ -204,14 +204,14 @@ BEGIN TRY
         SET @start=DATEADD(minute,-(180-(@n-25)*45),@as_of);
         INSERT @calls(story,ship_n,kind,resource_n,starts,finishes,wait_min,deviation_min)
         VALUES(CASE WHEN @n=25 THEN 'RECENT_COMPLETE' ELSE CONCAT('EXECUTING-',@n-24) END,@n,
-            CASE WHEN @n=25 THEN 'RECENT_COMPLETE' ELSE 'EXECUTING' END,@n-24,@start,DATEADD(hour,5,@start),80+(@n-25)*40,CASE @n WHEN 25 THEN -10 WHEN 26 THEN 0 ELSE 20 END);
+            CASE WHEN @n=25 THEN 'RECENT_COMPLETE' ELSE 'EXECUTING' END,@n-24,@start,DATEADD(hour,CASE WHEN @n=26 THEN 2 ELSE 5 END,@start),80+(@n-25)*40,CASE @n WHEN 25 THEN -10 WHEN 26 THEN 0 ELSE 20 END);
         SET @n+=1;
     END;
     -- 独立的直接进港和待排草稿，补充事实登记页不同待办，避免全部只剩离锚。
     INSERT @calls(story,ship_n,kind,resource_n,starts,finishes,wait_min,deviation_min) VALUES
         ('DIRECT_READY',28,'CONFIRMED',1,DATEADD(hour,3,@close),DATEADD(hour,7,@close),0,0),
-        ('PORT_ENTERED',29,'PORT_ENTERED',2,DATEADD(hour,5,@as_of),DATEADD(hour,9,@as_of),0,0),
-        ('GENERAL_READY',30,'CONFIRMED',3,DATEADD(hour,6,@as_of),DATEADD(hour,10,@as_of),0,0),
+        ('PORT_ENTERED',29,'PORT_ENTERED',3,DATEADD(hour,4,@as_of),DATEADD(hour,8,@as_of),0,0),
+        ('GENERAL_READY',30,'CONFIRMED',3,DATEADD(minute,510,@as_of),DATEADD(minute,750,@as_of),0,0),
         ('DRAFT_PLAN',31,'DRAFT_PLAN',1,DATEADD(hour,13,@close),DATEADD(hour,17,@close),0,0),
         ('DRAFT_GENERAL',33,'DRAFT_PLAN',3,DATEADD(hour,16,@as_of),DATEADD(hour,20,@as_of),0,0),
         ('REGISTRATION',49,'DRAFT',NULL,DATEADD(minute,15,@close),DATEADD(hour,8,@close),0,0),
@@ -222,7 +222,7 @@ BEGIN TRY
         ('CANCELLED_PLAN',34,'CANCELLED_PLAN',3,DATEADD(hour,12,@as_of),DATEADD(hour,16,@as_of),0,0);
     -- 三艘队列已有确认安排；其他队列保留待安排办理空间。
     UPDATE @calls SET resource_n=CASE ship_n WHEN 2 THEN 1 WHEN 10 THEN 2 ELSE 3 END,
-        finishes=CASE WHEN ship_n=2 THEN DATEADD(hour,12,@close) ELSE DATEADD(hour,CASE ship_n WHEN 10 THEN 16 ELSE 17 END,@as_of) END
+        finishes=CASE ship_n WHEN 2 THEN DATEADD(hour,12,@close) WHEN 10 THEN DATEADD(hour,16,@close) ELSE DATEADD(hour,17,@as_of) END
     WHERE kind='QUEUED' AND ship_n IN (2,10,18);
     UPDATE @calls SET finishes=DATEADD(hour,2,@close)
     WHERE kind='QUEUED' AND ship_n IN (5,13);
@@ -261,7 +261,7 @@ BEGIN TRY
         UPDATE dbo.port_call SET call_no=CONCAT('PC-',@number_date,'-',RIGHT(CONCAT('000000',@call),6)) WHERE port_call_id=@call;
         INSERT dbo.arrival_appointment(appointment_no,port_call_id,requested_arrival_at,requested_departure_at,estimated_operation_hours,
             declared_draft_m,special_requirement,priority_level,appointment_status_code,submitted_at,reviewed_by,reviewed_at,review_comment)
-        VALUES(CONCAT('PQ',@placeholder),@call,@arrive,@departure,CASE WHEN @story IN ('QUEUE-05','QUEUE-13','REGISTRATION') THEN 2 ELSE 4+@seq%3*0.5 END,8.5+@ship_n%5*0.25,
+        VALUES(CONCAT('PQ',@placeholder),@call,@arrive,@departure,CASE WHEN @story IN ('QUEUE-05','QUEUE-13','REGISTRATION','EXECUTING-2') THEN 2 ELSE 4+@seq%3*0.5 END,8.5+@ship_n%5*0.25,
             CASE WHEN @story IN ('QUEUE-05','QUEUE-13','REGISTRATION') THEN N'冷藏箱转运，优先衔接下一班冷链车队，可换靠同类泊位。'
                 WHEN @kind='REJECTED' THEN N'待补充作业资料' WHEN @kind='DRAFT' THEN N'船方拟靠港，待核对到港窗口' WHEN @kind='HISTORICAL' THEN CASE WHEN @wait>720 THEN N'前序作业及潮窗衔接，延长等泊' ELSE NULL END ELSE N'按船期安排装卸作业' END,
             2,@status,CASE WHEN @kind<>'DRAFT' THEN @submit END,
@@ -279,7 +279,7 @@ BEGIN TRY
         IF @berth IS NOT NULL
         BEGIN
             -- 既有确认快照先于实际；不会用导入时钟冒充历史确认事实。
-            IF @kind='QUEUED' SET @start=CASE WHEN @ship_n=2 THEN DATEADD(hour,8,@close) ELSE DATEADD(hour,CASE @ship_n WHEN 10 THEN 12 ELSE 13 END,@as_of) END;
+            IF @kind='QUEUED' SET @start=CASE @ship_n WHEN 2 THEN DATEADD(hour,8,@close) WHEN 10 THEN DATEADD(hour,12,@close) ELSE DATEADD(hour,13,@as_of) END;
             INSERT dbo.berth_plan(appointment_id,plan_status_code) VALUES(@appointment,CASE WHEN @kind='DRAFT_PLAN' THEN 'DRAFT' ELSE 'CONFIRMED' END);
             SET @plan=SCOPE_IDENTITY();
             INSERT dbo.berth_plan_revision(berth_plan_id,version_no,berth_id,planned_berthing_at,planned_unberthing_at,revision_reason,revised_by,revised_at,confirmed_by,confirmed_at,is_current)

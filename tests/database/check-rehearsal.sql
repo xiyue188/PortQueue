@@ -14,9 +14,14 @@ IF (SELECT COUNT(*) FROM dbo.v_anchorage_queue q JOIN dbo.arrival_appointment a 
     THROW 53986,'The two shift starts are not both ready through closing.',1;
 IF NOT EXISTS(SELECT 1 FROM dbo.v_current_berth_plan p JOIN dbo.berth b ON p.berth_id=b.berth_id
     WHERE b.berth_code='B-02' AND p.ship_name=N'远海天际' AND p.plan_status_code='EXECUTING'
+    AND p.planned_unberthing_at<=@clock
     AND EXISTS(SELECT 1 FROM dbo.v_port_event e WHERE e.appointment_id=p.appointment_id AND e.event_type_code='BERTHING')
     AND NOT EXISTS(SELECT 1 FROM dbo.v_port_event e WHERE e.appointment_id=p.appointment_id AND e.event_type_code='UNBERTHING'))
     THROW 53986,'No actual occupancy conflict at B-02.',1;
+IF EXISTS(SELECT 1 FROM dbo.v_current_berth_plan p JOIN dbo.berth b ON p.berth_id=b.berth_id
+    WHERE b.berth_code='B-02' AND p.plan_status_code IN ('EXECUTING','CONFIRMED')
+    AND p.planned_berthing_at<DATEADD(minute,135,@until) AND p.planned_unberthing_at>@clock)
+    THROW 53986,'A scheduled overlap would mask the actual occupancy at B-02.',1;
 IF EXISTS(SELECT 1 FROM dbo.v_current_berth_plan p JOIN dbo.berth b ON p.berth_id=b.berth_id WHERE b.berth_code='B-01'
     AND (p.plan_status_code='EXECUTING' OR (p.plan_status_code='CONFIRMED' AND p.planned_berthing_at<DATEADD(minute,135,@until) AND p.planned_unberthing_at>@clock)))
     THROW 53986,'B-01 cannot cover both shifts.',1;

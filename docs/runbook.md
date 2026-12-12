@@ -140,22 +140,12 @@ powershell -ExecutionPolicy Bypass -File .\database\prepare-defense-data.ps1 -Ve
 
 该路径只读业务事实、重新生成清单，核验失败保留原选择。工具通过编码明确的SQL文件交换结果，不要求用户修改终端代码页。
 
-正式答辩为 **12月14日13:30—14:00**，本聊天已安排12:30最后核查与整理。平时持续使用选定的展示库，不需要每次生成快照；启动时直接执行下方展示后端命令。只有明确需要恢复初始场景或准备答辩副本时才执行：
+正式答辩为 **12月14日13:30—14:00**，本聊天已安排12:30最后核查与整理。平时只用文首的启动命令。只有准备正式答辩副本时才执行：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\database\prepare-defense-data.ps1 -SetDisplay
 ```
 
-它新建并核验展示快照，把已验证的选择写入忽略目录`artifacts/defense-data/current-display.json`，不删除开发库或旧快照，也不偷偷切换正在运行的后端。停止自己原来的后端后，在仓库根目录启动展示后端：
-
-```powershell
-$portQueueDisplay = Get-Content -Raw .\artifacts\defense-data\current-display.json | ConvertFrom-Json
-$env:ASPNETCORE_ENVIRONMENT = 'Development'
-$env:DemoAccounts__Enabled = 'true'
-$env:ConnectionStrings__PortQueue = $portQueueDisplay.connectionString
-dotnet run --project src/PortQueue.Api --configuration Release --no-launch-profile --urls http://localhost:5180
-```
-
-前端照常在另一个终端启动，访问5173。切换库后退出再登录，避免旧会话混用。恢复开发库时停止展示后端、关闭设置了连接变量的终端，再用本手册的日常命令打开新终端启动；默认库仍是`PortQueue`。
+新库通过一致性和演练起点检查后才写入`artifacts/defense-data/current-display.json`，不删除开发库或旧快照。按文首命令停止、重新启动展示服务，核对输出库名并重新登录。恢复开发时停止展示服务，再用开发库命令；默认库仍是`PortQueue`。
 
 新快照的数据由准备时的真实时间决定；持续使用时，新到访从页面登记，填写这次的时间，不修改旧事实。完成详情的“登记下一次到访”复用船舶，清空旧日期并生成新的到访。12月14日最终整理保留已发生历史，不预造未来完成记录。完整角色故事与案例见[数据与业务故事](data/defense-dataset.md)，数据库工具选择当前展示库后可执行`database/30_defense_walkthrough.sql`只读核对。

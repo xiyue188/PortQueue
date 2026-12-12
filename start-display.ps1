@@ -36,17 +36,31 @@ $ports = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().Ge
 if (5173 -in $ports -or 5180 -in $ports) { throw '5173 or 5180 is in use. Existing services left untouched.' }
 $env:DOTNET_CLI_HOME = Join-Path $PSScriptRoot '.dotnet-cli-home'
 $env:NUGET_PACKAGES = Join-Path $PSScriptRoot '.nuget-packages'
-dotnet build src/PortQueue.Api -c Release --nologo --verbosity quiet -p:EnableProjectDataOnBuild=false
-if ($LASTEXITCODE) { throw 'PortQueue build failed.' }
+dotnet build src/PortQueue.Api -c Release --no-restore --nologo --verbosity quiet -p:EnableProjectDataOnBuild=false
+if ($LASTEXITCODE) { throw 'Offline build failed. If packages are missing, run dotnet restore PortQueue.sln with the project package cache first.' }
 $env:ASPNETCORE_ENVIRONMENT = $env:DOTNET_ENVIRONMENT = 'Development'
 $env:DemoAccounts__Enabled = 'true'
-$env:ConnectionStrings__PortQueue = "Server=(localdb)\PortQueueDev;Database=$db;Trusted_Connection=True;TrustServerCertificate=True;Connect Timeout=8"
+$instance = 'PortQueueDisplay-' + [guid]::NewGuid().ToString('N')
+$env:ConnectionStrings__PortQueue = "Server=(localdb)\PortQueueDev;Database=$db;Trusted_Connection=True;TrustServerCertificate=True;Connect Timeout=8;Application Name=$instance"
 $env:PORTQUEUE_API_TARGET = 'http://127.0.0.1:5180'
 $log = Join-Path $PSScriptRoot 'artifacts/defense-data'
 function Start-Local($program, $arguments, $directory, $label) {
     Start-Process -FilePath $program -ArgumentList $arguments -WorkingDirectory $directory -WindowStyle Hidden -PassThru -RedirectStandardOutput "$log/$label.log" -RedirectStandardError "$log/$label.err.log"
 }
 function Process-Record($proc) { @{id=$proc.Id;started=$proc.StartTime.ToUniversalTime().Ticks.ToString()} }
+function Assert-DisplayDatabase([int]$apiProcessId) {
+    # Same-day snapshots can share all public visit numbers. Verify the API's actual pooled SQL session.
+    $connection = [Data.SqlClient.SqlConnection]::new('Server=(localdb)\PortQueueDev;Database=master;Integrated Security=True;Connect Timeout=8')
+    try {
+        $connection.Open()
+        $command = $connection.CreateCommand()
+        $command.CommandText = 'SELECT COUNT(*) FROM sys.dm_exec_sessions WHERE host_process_id=@process AND program_name=@app AND database_id=DB_ID(@db)'
+        $command.Parameters.Add('@process',[Data.SqlDbType]::Int).Value = $apiProcessId
+        $command.Parameters.Add('@app',[Data.SqlDbType]::NVarChar,128).Value = $instance
+        $command.Parameters.Add('@db',[Data.SqlDbType]::NVarChar,128).Value = $db
+        if ([int]$command.ExecuteScalar() -lt 1) { throw 'Could not verify the API connection to the selected display database.' }
+    } finally { $connection.Dispose() }
+}
 $api = $web = $null
 try {
     $api = Start-Local dotnet.exe "`"$dll`" --urls http://127.0.0.1:5180" $apiRoot 'display-api'
@@ -63,6 +77,7 @@ try {
         break
     }
     if (!$ready -or $api.HasExited -or $web.HasExited) { throw "No verified visit via web proxy. Check $log/display-*.log" }
+    Assert-DisplayDatabase $api.Id
     @{api=(Process-Record $api);web=(Process-Record $web);database=$db} | ConvertTo-Json | Set-Content -LiteralPath $state -Encoding UTF8
     Write-Host "PortQueue: http://127.0.0.1:5173/  |  $db  |  $($result.callNo)"
     Write-Host 'Stop: powershell -NoProfile -ExecutionPolicy Bypass -File .\start-display.ps1 -Stop'

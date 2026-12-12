@@ -24,6 +24,8 @@ $repoRoot = Split-Path $PSScriptRoot -Parent
 # The defense window describes the presentation, never the SQL clock or an actual event.
 # Validate before creating a database, including equal/reversed windows.
 if ($PSCmdlet.ParameterSetName -eq 'Create') {
+    $gate = Join-Path $repoRoot 'tests/database/check-rehearsal.sql'
+    if ($SetDisplay -and !(Test-Path -LiteralPath $gate)) { throw 'Missing rehearsal checks.' }
     $defenseStart = [datetimeoffset]::ParseExact(($TargetDate.ToString('yyyy-MM-dd') + 'T' + $DefenseStartTime + ':00+08:00'), 'yyyy-MM-ddTHH:mm:sszzz', [Globalization.CultureInfo]::InvariantCulture)
     $defenseEnd = [datetimeoffset]::ParseExact(($TargetDate.ToString('yyyy-MM-dd') + 'T' + $DefenseEndTime + ':00+08:00'), 'yyyy-MM-ddTHH:mm:sszzz', [Globalization.CultureInfo]::InvariantCulture)
     if ($defenseEnd -le $defenseStart) { throw 'DefenseEndTime must be after DefenseStartTime on TargetDate.' }
@@ -133,12 +135,20 @@ $manifest = $json | ConvertFrom-Json
 $runtime = [ordered]@{server=$Server;database=$databaseName;connectionString=$connection;asOf=$manifest.asOf;targetDate=$manifest.targetDate;defenseStartsAt=$manifest.defenseStartsAt;defenseEndsAt=$manifest.defenseEndsAt;manifest=(Join-Path $snapshotDirectory 'manifest.json')}
 [IO.File]::WriteAllText((Join-Path $snapshotDirectory 'runtime.json'), ($runtime | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
 if ($SetDisplay) {
+    # Only a new publication must still have both untouched shifts. A resumed visit may have progressed.
+    if ($PSCmdlet.ParameterSetName -eq 'Create') {
+        [void](Invoke-SqlText ([IO.File]::ReadAllText($gate,[Text.Encoding]::UTF8)) $databaseName 'rehearsal-gate')
+    }
     # Select only an already verified snapshot. Running services keep their connection until explicitly restarted.
     $runtime['purpose'] = 'display'
     [IO.File]::WriteAllText((Join-Path $repoRoot 'artifacts/defense-data/current-display.json'), ($runtime | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
 }
 Write-Host "Verified snapshot: $databaseName"
 Write-Host "Manifest: $snapshotDirectory/manifest.json"
+if ($SetDisplay -and $Server -eq '(localdb)\PortQueueDev') {
+    Write-Host 'Start: powershell -NoProfile -ExecutionPolicy Bypass -File .\start-display.ps1'
+    return
+}
 Write-Host 'To rehearse, stop only your PortQueue backend, then run in a new VS Code terminal:'
 Write-Host "`$env:ASPNETCORE_ENVIRONMENT = 'Development'"
 Write-Host "`$env:DemoAccounts__Enabled = 'true'"
