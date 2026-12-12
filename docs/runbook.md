@@ -2,7 +2,11 @@
 
 更新：2026-12-10。当前开放总览、预约、锚地、泊位、进出港记录、统计；管理员另有基础资料。当前范围见[阶段计划](stage-plans.md)，中期说明保留为历史记录。已有统计库升级资料模块按`database/README.md`执行14→25→26→27→09→06，再构建重启API；不重复建表或导入场景。
 
-## 日常启动：两个长期终端
+## 演练和答辩：已选展示库
+
+在 `D:\program\database design` 的 PowerShell 执行 `powershell -NoProfile -ExecutionPolicy Bypass -File .\start-display.ps1`。显示库名和到访号后打开 http://127.0.0.1:5173/ 。停止在同一命令后加 ` -Stop`。只操作本脚本启动的两个进程；已有端口被占用时不会接管。启动不重新生成数据。[操作卡](data/defense-dataset.md)
+
+## 开发库：两个长期终端
 
 在 VS Code 打开 `D:\program\database design`。数据库已部署时，不需要每天重跑建表、迁移或场景导入。LocalDB 在后台运行，不需要一个终端一直挂着 SQL 文件。
 

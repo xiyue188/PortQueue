@@ -162,7 +162,8 @@ WHERE NOT EXISTS(SELECT 1 FROM dbo.audit_log a WHERE a.table_name='port_event' A
 INSERT @checks SELECT 'meaningful_wait_samples_and_multiple_stays',CASE WHEN
     (SELECT COUNT(DISTINCT DATEDIFF(minute,entered_anchorage_at,left_anchorage_at)) FROM dbo.v_anchorage_queue WHERE left_anchorage_at IS NOT NULL)>=10
     AND (SELECT COUNT(*) FROM (SELECT appointment_id FROM dbo.v_anchorage_queue GROUP BY appointment_id HAVING COUNT(*)>1) multiple)>=2
-    AND NOT EXISTS(SELECT 1 FROM dbo.v_anchorage_queue WHERE left_anchorage_at IS NOT NULL AND DATEDIFF(hour,entered_anchorage_at,left_anchorage_at)>24)
+    -- 24小时只限定导入的历史样本；跨天演练的真实离锚仍按上面的时序和在场约束核验。
+    AND NOT EXISTS(SELECT 1 FROM dbo.v_anchorage_queue WHERE left_anchorage_at<=@as_of AND DATEDIFF(hour,entered_anchorage_at,left_anchorage_at)>24)
     THEN 0 ELSE 1 END;
 INSERT @checks SELECT 'deviation_has_early_ontime_late_samples',CASE WHEN EXISTS(SELECT 1 FROM @occupancy o JOIN dbo.berth_plan_revision r ON r.revision_id=o.revision_id WHERE o.starts<r.planned_berthing_at)
     AND EXISTS(SELECT 1 FROM @occupancy o JOIN dbo.berth_plan_revision r ON r.revision_id=o.revision_id WHERE o.starts=r.planned_berthing_at)
@@ -186,8 +187,8 @@ SELECT (SELECT DB_NAME() databaseName,@source source,@as_of asOf,@target targetD
         CONVERT(varchar(20),current_plan.revision_id) currentRevisionId,CONVERT(varchar(20),o.revision_id) executedRevisionId,
         CONVERT(varchar(20),q.queue_entry_id) queueEntryId,q.anchorage_name anchorageName,q.queue_position queuePosition,
         o.starts actualBerthingAt,o.finishes actualUnberthingAt,
-        DATEDIFF(minute,executed.planned_berthing_at,o.starts) deviationMinutes,
-        (SELECT SUM(DATEDIFF(minute,entered_anchorage_at,left_anchorage_at)) FROM dbo.v_anchorage_queue waits WHERE waits.appointment_id=a.appointment_id AND waits.left_anchorage_at IS NOT NULL) completedWaitMinutes
+        CONVERT(decimal(18,4),DATEDIFF_BIG(second,executed.planned_berthing_at,o.starts)/60.0) deviationMinutes,
+        (SELECT CONVERT(decimal(18,4),SUM(DATEDIFF_BIG(second,entered_anchorage_at,left_anchorage_at))/60.0) FROM dbo.v_anchorage_queue waits WHERE waits.appointment_id=a.appointment_id AND waits.left_anchorage_at IS NOT NULL) completedWaitMinutes
         FROM @scenes s JOIN dbo.arrival_appointment a ON a.appointment_id=s.appointment_id JOIN dbo.port_call c ON c.port_call_id=a.port_call_id
         JOIN dbo.ship ship ON ship.ship_id=c.ship_id LEFT JOIN dbo.berth_plan p ON p.appointment_id=a.appointment_id
         LEFT JOIN dbo.v_current_berth_plan current_plan ON current_plan.appointment_id=a.appointment_id

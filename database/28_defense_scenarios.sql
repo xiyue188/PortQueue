@@ -129,7 +129,8 @@ BEGIN TRY
         SET @imo=CONCAT(@six,(CONVERT(int,SUBSTRING(@six,1,1))*7+CONVERT(int,SUBSTRING(@six,2,1))*6+
             CONVERT(int,SUBSTRING(@six,3,1))*5+CONVERT(int,SUBSTRING(@six,4,1))*4+
             CONVERT(int,SUBSTRING(@six,5,1))*3+CONVERT(int,SUBSTRING(@six,6,1))*2)%10);
-        SELECT @company=company_id FROM dbo.shipping_company WHERE company_code=CASE (@n-1)%4 WHEN 0 THEN 'DEMO-SC' WHEN 1 THEN 'PQ-YH' WHEN 2 THEN 'PQ-JH' ELSE 'PQ-DF' END;
+        SELECT @company=c.company_id FROM dbo.shipping_company c JOIN @ships s ON s.n=@n
+            AND c.company_code=CASE LEFT(s.ship_name,2) WHEN N'海岚' THEN 'DEMO-SC' WHEN N'远海' THEN 'PQ-YH' WHEN N'江海' THEN 'PQ-JH' WHEN N'东帆' THEN 'PQ-DF' END;
         SELECT @type=d.dictionary_item_id FROM @ships s JOIN dbo.dictionary_item d ON d.dictionary_type='SHIP_TYPE' AND d.item_code=s.type_code WHERE s.n=@n;
         INSERT dbo.ship(imo_no,mmsi,ship_name,ship_type_item_id,length_m,breadth_m,max_draft_m,gross_tonnage,deadweight_t,shipping_company_id,status_code)
         SELECT @imo,CONCAT('99006',RIGHT(CONCAT('0000',@n),4)),ship_name,@type,
@@ -186,7 +187,8 @@ BEGIN TRY
         END;
         SET @day+=1;
     END;
-    -- 当前队列8/7/5/4。海岚新程在南锚地第6位，可真实演练调至第2位。
+    -- 仅新库预留跨班空档；历史事件仍以真实 SQL 时钟为上限。1号下一班在收场后，2号有实际在泊船。
+    DECLARE @close datetime2(0)=CASE WHEN @defense_end>@as_of THEN @defense_end ELSE @as_of END;
     SET @n=1;
     WHILE @n<=24
     BEGIN
@@ -207,21 +209,23 @@ BEGIN TRY
     END;
     -- 独立的直接进港和待排草稿，补充事实登记页不同待办，避免全部只剩离锚。
     INSERT @calls(story,ship_n,kind,resource_n,starts,finishes,wait_min,deviation_min) VALUES
-        ('DIRECT_READY',28,'CONFIRMED',1,DATEADD(hour,4,@as_of),DATEADD(hour,8,@as_of),0,0),
+        ('DIRECT_READY',28,'CONFIRMED',1,DATEADD(hour,3,@close),DATEADD(hour,7,@close),0,0),
         ('PORT_ENTERED',29,'PORT_ENTERED',2,DATEADD(hour,5,@as_of),DATEADD(hour,9,@as_of),0,0),
         ('GENERAL_READY',30,'CONFIRMED',3,DATEADD(hour,6,@as_of),DATEADD(hour,10,@as_of),0,0),
-        ('DRAFT_PLAN',31,'DRAFT_PLAN',1,DATEADD(hour,14,@as_of),DATEADD(hour,18,@as_of),0,0),
+        ('DRAFT_PLAN',31,'DRAFT_PLAN',1,DATEADD(hour,13,@close),DATEADD(hour,17,@close),0,0),
         ('DRAFT_GENERAL',33,'DRAFT_PLAN',3,DATEADD(hour,16,@as_of),DATEADD(hour,20,@as_of),0,0),
-        ('REGISTRATION',49,'DRAFT',NULL,DATEADD(hour,2,@as_of),DATEADD(hour,8,@as_of),0,0),
-        ('PENDING_REVIEW',50,'PENDING',NULL,DATEADD(hour,1,@as_of),DATEADD(hour,9,@as_of),0,0),
+        ('REGISTRATION',49,'DRAFT',NULL,DATEADD(minute,15,@close),DATEADD(hour,8,@close),0,0),
+        ('PENDING_REVIEW',50,'PENDING',NULL,DATEADD(hour,1,@close),DATEADD(hour,9,@close),0,0),
         ('REJECTED_DRAFT',51,'REJECTED',NULL,DATEADD(hour,30,@as_of),DATEADD(hour,38,@as_of),0,0),
         ('INCOMPATIBLE_TANKER',52,'REJECTED',NULL,DATEADD(hour,36,@as_of),DATEADD(hour,44,@as_of),0,0),
         ('CANCELLED_VISIT',32,'CANCELLED',NULL,DATEADD(hour,10,@as_of),DATEADD(hour,18,@as_of),0,0),
         ('CANCELLED_PLAN',34,'CANCELLED_PLAN',3,DATEADD(hour,12,@as_of),DATEADD(hour,16,@as_of),0,0);
     -- 三艘队列已有确认安排；其他队列保留待安排办理空间。
     UPDATE @calls SET resource_n=CASE ship_n WHEN 2 THEN 1 WHEN 10 THEN 2 ELSE 3 END,
-        finishes=DATEADD(hour,CASE ship_n WHEN 2 THEN 15 WHEN 10 THEN 16 ELSE 17 END,@as_of)
+        finishes=CASE WHEN ship_n=2 THEN DATEADD(hour,12,@close) ELSE DATEADD(hour,CASE ship_n WHEN 10 THEN 16 ELSE 17 END,@as_of) END
     WHERE kind='QUEUED' AND ship_n IN (2,10,18);
+    UPDATE @calls SET finishes=DATEADD(hour,2,@close)
+    WHERE kind='QUEUED' AND ship_n IN (5,13);
 
     DECLARE @seq int=1,@max_seq int=(SELECT MAX(seq) FROM @calls),@story varchar(40),@kind varchar(20),@an bigint,@berth bigint,
         @arrive datetime2(0),@departure datetime2(0),@submit datetime2(0),@review datetime2(0),@confirm datetime2(0),
@@ -257,8 +261,9 @@ BEGIN TRY
         UPDATE dbo.port_call SET call_no=CONCAT('PC-',@number_date,'-',RIGHT(CONCAT('000000',@call),6)) WHERE port_call_id=@call;
         INSERT dbo.arrival_appointment(appointment_no,port_call_id,requested_arrival_at,requested_departure_at,estimated_operation_hours,
             declared_draft_m,special_requirement,priority_level,appointment_status_code,submitted_at,reviewed_by,reviewed_at,review_comment)
-        VALUES(CONCAT('PQ',@placeholder),@call,@arrive,@departure,4+@seq%3*0.5,8.5+@ship_n%5*0.25,
-            CASE WHEN @kind='REJECTED' THEN N'待补充作业资料' WHEN @kind='DRAFT' THEN N'船方拟靠港，待核对到港窗口' WHEN @kind='HISTORICAL' THEN CASE WHEN @wait>720 THEN N'前序作业及潮窗衔接，延长等泊' ELSE NULL END ELSE N'按船期安排装卸作业' END,
+        VALUES(CONCAT('PQ',@placeholder),@call,@arrive,@departure,CASE WHEN @story IN ('QUEUE-05','QUEUE-13','REGISTRATION') THEN 2 ELSE 4+@seq%3*0.5 END,8.5+@ship_n%5*0.25,
+            CASE WHEN @story IN ('QUEUE-05','QUEUE-13','REGISTRATION') THEN N'冷藏箱转运，优先衔接下一班冷链车队，可换靠同类泊位。'
+                WHEN @kind='REJECTED' THEN N'待补充作业资料' WHEN @kind='DRAFT' THEN N'船方拟靠港，待核对到港窗口' WHEN @kind='HISTORICAL' THEN CASE WHEN @wait>720 THEN N'前序作业及潮窗衔接，延长等泊' ELSE NULL END ELSE N'按船期安排装卸作业' END,
             2,@status,CASE WHEN @kind<>'DRAFT' THEN @submit END,
             CASE WHEN @kind NOT IN ('DRAFT','PENDING','CANCELLED') THEN @reviewer END,
             CASE WHEN @kind NOT IN ('DRAFT','PENDING','CANCELLED') THEN @review END,
@@ -274,7 +279,7 @@ BEGIN TRY
         IF @berth IS NOT NULL
         BEGIN
             -- 既有确认快照先于实际；不会用导入时钟冒充历史确认事实。
-            IF @kind='QUEUED' SET @start=DATEADD(hour,CASE @ship_n WHEN 2 THEN 11 WHEN 10 THEN 12 ELSE 13 END,@as_of);
+            IF @kind='QUEUED' SET @start=CASE WHEN @ship_n=2 THEN DATEADD(hour,8,@close) ELSE DATEADD(hour,CASE @ship_n WHEN 10 THEN 12 ELSE 13 END,@as_of) END;
             INSERT dbo.berth_plan(appointment_id,plan_status_code) VALUES(@appointment,CASE WHEN @kind='DRAFT_PLAN' THEN 'DRAFT' ELSE 'CONFIRMED' END);
             SET @plan=SCOPE_IDENTITY();
             INSERT dbo.berth_plan_revision(berth_plan_id,version_no,berth_id,planned_berthing_at,planned_unberthing_at,revision_reason,revised_by,revised_at,confirmed_by,confirmed_at,is_current)

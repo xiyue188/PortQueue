@@ -2,6 +2,42 @@
    不创建对象、不更改事实；从来源清单定位同一次到访，避免同船不同航次混淆。 */
 SET NOCOUNT ON;
 IF DB_NAME() NOT LIKE 'PortQueueDefense[_]%' THROW 53990,N'请先选择本次独立展示库。',1;
+-- 默认江海明珠；北锚地改为 QUEUE-13。新办航次可直接把 NULL 换成界面上的 'PC-...'。
+DECLARE @story varchar(40)='QUEUE-05', @call_no varchar(50)=NULL, @id bigint;
+IF @call_no IS NULL SELECT @call_no=c.call_no FROM dbo.audit_log l
+JOIN dbo.port_call c ON c.port_call_id=TRY_CONVERT(bigint,l.record_id)
+WHERE l.table_name='port_call' AND l.operation_type='INSERT' AND JSON_VALUE(l.new_data_json,'$.story_key')=@story;
+SELECT @id=a.appointment_id FROM dbo.arrival_appointment a JOIN dbo.port_call c ON a.port_call_id=c.port_call_id WHERE c.call_no=@call_no;
+IF @id IS NULL THROW 53991,N'所选库没有这次到访，请核对页面到访号。',1;
+SELECT DB_NAME() AS 当前库,c.call_no AS 到访号,a.appointment_no AS 预约号,s.ship_name AS 船舶,a.special_requirement AS 要求,
+    a.appointment_status_code AS 预约状态,c.call_status_code AS 到访状态,u.display_name AS 审核人,DATEADD(hour,8,a.reviewed_at) AS 审核时间
+FROM dbo.arrival_appointment a JOIN dbo.port_call c ON c.port_call_id=a.port_call_id JOIN dbo.ship s ON s.ship_id=c.ship_id
+LEFT JOIN dbo.user_account u ON u.user_id=a.reviewed_by WHERE a.appointment_id=@id;
+
+-- 所有显示时间均为北京时间。调序记录保留离锚前的顺位，离锚后不再占队列位置。
+SELECT q.anchorage_name AS 锚地,q.queue_status_code AS 队列状态,q.queue_position AS 当前顺位,
+    DATEADD(hour,8,q.entered_anchorage_at) AS 入锚,DATEADD(hour,8,q.left_anchorage_at) AS 离锚,
+    CONVERT(decimal(18,4),DATEDIFF_BIG(second,q.entered_anchorage_at,q.left_anchorage_at)/60.0) AS 等泊分钟,
+    r.old_position AS 调前,r.new_position AS 调后,r.adjustment_reason AS 原因
+FROM dbo.v_anchorage_queue q LEFT JOIN dbo.queue_adjustment_record r ON r.queue_entry_id=q.queue_entry_id
+WHERE q.appointment_id=@id ORDER BY q.queue_entry_id,r.adjustment_id;
+SELECT p.plan_status_code AS 计划状态,b.berth_name AS 泊位,r.version_no AS 版本,r.is_current AS 当前版本,
+    DATEADD(hour,8,r.planned_berthing_at) AS 计划靠泊,DATEADD(hour,8,r.confirmed_at) AS 确认时刻,r.revision_reason AS 编制说明
+FROM dbo.v_current_berth_plan p JOIN dbo.berth_plan_revision r ON r.berth_plan_id=p.berth_plan_id
+JOIN dbo.berth b ON b.berth_id=r.berth_id WHERE p.appointment_id=@id ORDER BY r.version_no;
+SELECT e.event_type_code AS 现场事件,DATEADD(hour,8,e.event_time) AS 发生时间,u.display_name AS 登记人,r.version_no AS 执行版本,
+    CASE WHEN e.event_type_code='BERTHING' THEN CONVERT(decimal(18,4),DATEDIFF_BIG(second,r.planned_berthing_at,e.event_time)/60.0) END AS 靠泊偏差分钟
+FROM dbo.v_port_event e LEFT JOIN dbo.berth_plan_revision r ON r.revision_id=e.executed_revision_id
+LEFT JOIN dbo.user_account u ON u.user_id=e.recorded_by WHERE e.appointment_id=@id ORDER BY e.event_time,e.event_id;
+;WITH related(kind,id) AS (
+    SELECT 'arrival_appointment',@id UNION ALL SELECT 'port_call',port_call_id FROM dbo.arrival_appointment WHERE appointment_id=@id
+    UNION ALL SELECT 'anchorage_queue_entry',queue_entry_id FROM dbo.v_anchorage_queue WHERE appointment_id=@id
+    UNION ALL SELECT 'berth_plan',berth_plan_id FROM dbo.berth_plan WHERE appointment_id=@id
+    UNION ALL SELECT 'berth_plan_revision',r.revision_id FROM dbo.berth_plan_revision r JOIN dbo.berth_plan p ON p.berth_plan_id=r.berth_plan_id WHERE p.appointment_id=@id
+    UNION ALL SELECT 'port_event',event_id FROM dbo.v_port_event WHERE appointment_id=@id)
+SELECT l.audit_id,l.table_name,l.record_id,l.operation_type,u.display_name AS 操作人,DATEADD(hour,8,l.operated_at) AS 写入时间,l.old_data_json,l.new_data_json
+FROM dbo.audit_log l JOIN related x ON x.kind=l.table_name AND CONVERT(varchar(100),x.id)=l.record_id
+LEFT JOIN dbo.user_account u ON u.user_id=l.operator_id ORDER BY l.audit_id;
 
 SELECT DB_NAME() AS 数据库,
     (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0) AS 基本表,
@@ -20,20 +56,5 @@ LEFT JOIN sys.tables target ON target.object_id=fk.referenced_object_id
 LEFT JOIN sys.columns rc ON rc.object_id=fk.referenced_object_id AND rc.column_id=fk.referenced_column_id
 WHERE t.name IN ('ship','arrival_appointment','berth_plan_revision','port_event') ORDER BY t.name,c.column_id;
 
--- 三个业务视图；事实和计划分别核对，不用计划时间代替实际完成。
-SELECT TOP(12) * FROM dbo.v_anchorage_queue ORDER BY queue_entry_id DESC;
-SELECT TOP(12) * FROM dbo.v_current_berth_plan ORDER BY berth_plan_id DESC;
-SELECT TOP(12) * FROM dbo.v_port_event ORDER BY event_time DESC,event_id DESC;
-
--- 本轮主案例及历史对照的稳定定位。继续办理后仍可按原来源找到同一主键。
-SELECT JSON_VALUE(log.new_data_json,'$.story_key') AS 案例,a.appointment_id,a.appointment_no,c.call_no,s.ship_name,
-    a.appointment_status_code,a.submitted_at,a.reviewed_at
-FROM dbo.audit_log log JOIN dbo.arrival_appointment a ON CONVERT(varchar(100),a.appointment_id)=log.record_id
-JOIN dbo.port_call c ON c.port_call_id=a.port_call_id JOIN dbo.ship s ON s.ship_id=c.ship_id
-WHERE log.table_name='arrival_appointment' AND log.operation_type='INSERT'
-    AND JSON_VALUE(log.new_data_json,'$.story_key') IN ('REGISTRATION','MAIN_LIVE','MAIN_COMPLETE','DIRECT_READY','INCOMPATIBLE_TANKER');
-
 -- 关键事务与触发器的原始定义可在工具中打开；应用角色不能直接改表。
 SELECT o.type_desc,o.name FROM sys.objects o WHERE o.is_ms_shipped=0 AND o.type IN ('P','TR') ORDER BY o.type,o.name;
-SELECT TOP(20) audit_id,table_name,record_id,operation_type,operator_id,operated_at,old_data_json,new_data_json
-FROM dbo.audit_log WHERE table_name IN ('arrival_appointment','anchorage_queue_entry','berth_plan_revision','port_event') ORDER BY audit_id DESC;

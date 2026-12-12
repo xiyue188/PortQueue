@@ -7,5 +7,7 @@
     <AnalysisLevel>latest-recommended</AnalysisLevel>
     <RepositoryUrl>https://example.invalid/portqueue</RepositoryUrl>
     <Deterministic>true</Deterministic>
+    <!-- Dev Kit's optional cache task requires .NET 10. Keep CLI builds on the pinned .NET 8 SDK. -->
+    <EnableProjectDataOnBuild Condition="'$(MSBuildRuntimeType)' == 'Core' and $([MSBuild]::VersionLessThan('$(MSBuildVersion)', '18.0')) and '$(DesignTimeBuild)' != 'true'">false</EnableProjectDataOnBuild>
   </PropertyGroup>
 </Project>
