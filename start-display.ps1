@@ -65,7 +65,7 @@ $api = $web = $null
 try {
     $api = Start-Local dotnet.exe "`"$dll`" --urls http://127.0.0.1:5180" $apiRoot 'display-api'
     $web = Start-Local node.exe "`"$vite`" --host 127.0.0.1 --port 5173 --strictPort" $webRoot 'display-web'
-    $probe = $manifest.stories | Where-Object storyKey -eq 'QUEUE-05'
+    $probe = $manifest.stories | Where-Object storyKey -eq 'REGISTRATION'
     if ($probe.appointmentId -notmatch '^\d+$') { throw 'Missing visit identity.' }
     $ready = $false
     for ($i=0; $i -lt 35; $i++) {
@@ -79,7 +79,7 @@ try {
     if (!$ready -or $api.HasExited -or $web.HasExited) { throw "No verified visit via web proxy. Check $log/display-*.log" }
     Assert-DisplayDatabase $api.Id
     @{api=(Process-Record $api);web=(Process-Record $web);database=$db} | ConvertTo-Json | Set-Content -LiteralPath $state -Encoding UTF8
-    Write-Host "PortQueue: http://127.0.0.1:5173/  |  $db  |  $($result.callNo)"
+    Write-Host "PortQueue: http://127.0.0.1:5173/  |  $db  |  $($result.shipName) $($result.callNo)"
     Write-Host 'Stop: powershell -NoProfile -ExecutionPolicy Bypass -File .\start-display.ps1 -Stop'
 } catch {
     foreach ($child in @($web,$api)) { if ($child -and !$child.HasExited) { Stop-Process -InputObject $child } }
