@@ -15,6 +15,13 @@ if ($Stage) {
 $selection = Join-Path $PSScriptRoot 'artifacts/defense-data/current-display.json'
 $apiRoot = Join-Path $PSScriptRoot 'src/PortQueue.Api'
 $dll = Join-Path $apiRoot 'bin\Release\net8.0\PortQueue.Api.dll'
+$buildOutput = @()
+if ($Stage) {
+    # A running developer API holds its Release assemblies open on Windows.
+    $stageBin = Join-Path $PSScriptRoot 'artifacts/defense-data/stage-bin'
+    $dll = Join-Path $stageBin 'PortQueue.Api.dll'
+    $buildOutput = @('--output',$stageBin)
+}
 $webRoot = Join-Path $PSScriptRoot 'web/port-queue-web'
 $vite = Join-Path $webRoot 'node_modules\vite\bin\vite.js'
 function Stop-Owned($entry, $program, $file, $port) {
@@ -45,7 +52,7 @@ $ports = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().Ge
 if ($webPort -in $ports -or $apiPort -in $ports) { throw "$webPort or $apiPort is in use. Existing services left untouched." }
 $env:DOTNET_CLI_HOME = Join-Path $PSScriptRoot '.dotnet-cli-home'
 $env:NUGET_PACKAGES = Join-Path $PSScriptRoot '.nuget-packages'
-dotnet build src/PortQueue.Api -c Release --no-restore --nologo --verbosity quiet -p:EnableProjectDataOnBuild=false
+dotnet build src/PortQueue.Api -c Release --no-restore --nologo --verbosity quiet -p:EnableProjectDataOnBuild=false @buildOutput
 if ($LASTEXITCODE) { throw 'Offline build failed. If packages are missing, run dotnet restore PortQueue.sln with the project package cache first.' }
 $env:ASPNETCORE_ENVIRONMENT = $env:DOTNET_ENVIRONMENT = 'Development'
 $env:DemoAccounts__Enabled = 'true'
